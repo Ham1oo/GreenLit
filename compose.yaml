@@ -1,0 +1,35 @@
+services:
+  hardhat:
+    profiles: [local]
+    build: ./contracts
+    environment:
+      LOCAL_RPC_URL: http://hardhat:8545
+      DEPLOYMENTS_DIR: /deployments
+    volumes:
+      - ./deployments:/deployments
+    ports:
+      - "127.0.0.1:8545:8545"
+
+  api:
+    build: ./backend
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      RPC_URL: ${RPC_URL:-http://hardhat:8545}
+      DEPLOYMENT_PATH: /app/${DEPLOYMENT_PATH:-deployments/local.json}
+      DB_PATH: ${DB_PATH:-/data/greenlit.sqlite}
+    volumes:
+      - api-data:/data
+      - ./deployments:/app/deployments:ro
+
+  frontend:
+    build: ./frontend
+    environment:
+      API_PROXY_URL: http://api:8080
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:5173:5173"
+
+volumes:
+  api-data:
