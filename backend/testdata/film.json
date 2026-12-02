@@ -1,0 +1,16 @@
+{
+  "draftId": "last-screening-01",
+  "title": "Фильм «Последний сеанс»",
+  "author": "0x5EBccF09e5f9F63fef2d809F6e219f45E66511f0",
+  "category": "film",
+  "coverUrl": "https://example.org/cover.jpg",
+  "trailerUrl": "https://example.org/trailer",
+  "reelUrl": "https://example.org/reel",
+  "useOfFunds": "Съёмки и монтаж сцены \"Зал\".",
+  "milestones": ["Раскадровка", "Готовый фильм"],
+  "disclosure": {
+    "mode": "Human-Made",
+    "humanWork": "Сценарий и монтаж выполнила команда.",
+    "aiTools": "Не использовались."
+  }
+}
