@@ -3,6 +3,7 @@ import type { Origin } from "./funding";
 
 export type Metadata = {
   category: string; draftId: string; author: string; title: string; useOfFunds: string; coverUrl: string; milestones: string[];
+  trailerUrl?: string; reelUrl?: string;
   disclosure: { mode: Origin; humanWork: string; aiTools: string };
 };
 
@@ -49,11 +50,23 @@ export type Campaign = {
   goalWei: string;
   raisedWei: string;
   contributionWei?: string;
+  refundedWei?: string;
   metadataHash: string;
   metadata?: Metadata;
   yesCount?: number;
   supporter?: { backers: string; number: string; invitations: string; referrer: string; referrerNumber?: string; tokenId: string; tier: number };
 };
+
+export type Dashboard = {
+  deployment: Deployment;
+  projects: Campaign[];
+  supported: Campaign[];
+  invitations: Campaign[];
+};
+
+export class ApiError extends Error {
+  constructor(readonly status: number, text: string) { super(text); }
+}
 
 export async function api<T>(path: string, options?: RequestInit): Promise<T> {
   let response: Response;
@@ -64,7 +77,7 @@ export async function api<T>(path: string, options?: RequestInit): Promise<T> {
   }
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new Error(body.error ?? `API недоступен (HTTP ${response.status}).`);
+    throw new ApiError(response.status, body.error ?? `API недоступен (HTTP ${response.status}).`);
   }
   return response.json();
 }

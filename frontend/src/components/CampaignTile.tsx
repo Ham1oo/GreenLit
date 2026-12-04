@@ -1,6 +1,6 @@
 import { formatEther } from "ethers";
-import { useState } from "react";
-import type { Campaign } from "../lib/api";
+import { useState, type ReactNode } from "react";
+import type { Campaign, Metadata } from "../lib/api";
 import { categories, origins, timeLeft } from "../lib/funding";
 import { statuses } from "./SettlementPanel";
 
@@ -16,12 +16,24 @@ export function WalletAddress({address}: {address: string}) {
   return <CopyButton key={address} value={address} label={address.slice(0, 6) + "…" + address.slice(-4)}/>;
 }
 
-export function Cover({film}: {film: Campaign}) {
-  const src = film.metadata?.coverUrl;
+export function Cover({src}: {src?: string}) {
   const [failed, setFailed] = useState("");
   return src && src !== failed
     ? <img className="cover" alt="" src={src} referrerPolicy="no-referrer" onError={() => setFailed(src)}/>
     : <div className="cover placeholder"><span>Обложка недоступна</span></div>;
+}
+
+export function AuthorMedia({trailerUrl, reelUrl}: Pick<Metadata, "trailerUrl" | "reelUrl">) {
+  return <div className="actions">
+    {trailerUrl && /^https?:\/\//i.test(trailerUrl) && <a href={trailerUrl} target="_blank" rel="noreferrer">Смотреть трейлер</a>}
+    {reelUrl && /^https?:\/\//i.test(reelUrl) && <a href={reelUrl} target="_blank" rel="noreferrer">Смотреть шоурил</a>}
+  </div>;
+}
+
+export function Deadline({seconds, withTime = false}: {seconds: string; withTime?: boolean}) {
+  const date = new Date(Number(seconds) * 1000);
+  if (!Number.isFinite(date.getTime())) return <span>{seconds} (Unix)</span>;
+  return <time dateTime={date.toISOString()}>{withTime ? date.toLocaleString("ru-RU") : date.toLocaleDateString("ru-RU")}</time>;
 }
 
 export function Progress({film}: {film: Campaign}) {
@@ -31,21 +43,29 @@ export function Progress({film}: {film: Campaign}) {
     <small>{percent.toString()}% цели</small></div>;
 }
 
-export function CampaignTile({film, now, personal}: {film: Campaign; now: number; personal: boolean}) {
+export function CampaignMeta({film}: {film: Campaign}) {
   const origin = film.origin === undefined ? film.metadata?.disclosure.mode : origins[film.origin];
+  return <div className="eyeline"><small>{categories[film.metadata?.category ?? ""] ?? "Проект"} № {film.id}</small>
+    {origin && <span className="tag">{origin}</span>}</div>;
+}
+
+export function CampaignTile({film, now, featured = false, children}: {
+  film: Campaign; now: number; featured?: boolean; children?: ReactNode;
+}) {
   const end = Number(film.deadline);
-  return <article className="tile"><a href={'?campaign=' + film.id}>
-    <Cover film={film}/><div className="card-body">
-    <div className="eyeline"><small>{categories[film.metadata?.category ?? ""] ?? "Проект"} № {film.id}</small>
-      {origin && <span className="tag">{origin}</span>}</div>
-    <h2>{film.metadata?.title ?? "Описание недоступно"}</h2>
-    {film.metadataError && <small className="integrity-error">{film.metadataError}</small>}
-    <Progress film={film}/>
-    <p className="tile-time">{end > now ? 'До конца сбора · ' + timeLeft(end - now) :
-      film.settlement?.status ? statuses[film.settlement.status] : "Срок сбора истёк"} · {new Date(end * 1000).toLocaleDateString("ru-RU")}</p>
-    {personal && film.contributionWei !== undefined && <p>Мой вклад · {formatEther(film.contributionWei)} ETH
-      {film.supporter && film.supporter.number !== "0" && " · " + ["", "Bronze", "Silver", "Gold"][film.supporter.tier]}
-      {film.supporter && film.supporter.tokenId !== "0" && " · NFT № " + film.supporter.tokenId}
-      {film.supporter && film.supporter.invitations !== "0" && " · Ambassador"}</p>}
+  const status = film.settlement?.status;
+  const timing = status ? statuses[status] : end > now ? "До конца сбора · " + timeLeft(end - now) : "Срок сбора истёк";
+  const Heading = children ? "h3" : "h2";
+  return <article className={featured ? "tile featured" : "tile"}><a href={"?campaign=" + film.id}>
+    <Cover src={film.metadata?.coverUrl}/>
+    <div className="card-body">
+      <CampaignMeta film={film}/>
+      <Heading>{film.metadata?.title ?? "Описание недоступно"}</Heading>
+      {film.metadataError && <small className="integrity-error">{film.metadataError}</small>}
+      <Progress film={film}/>
+      {children ?? <>
+        <p className="tile-time">{timing} · <Deadline seconds={film.deadline}/></p>
+        <span className="tile-link">Открыть проект <span aria-hidden="true">↗</span></span>
+      </>}
     </div></a></article>;
 }

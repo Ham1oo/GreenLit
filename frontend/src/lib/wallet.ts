@@ -1,6 +1,6 @@
 import { BrowserProvider, Contract, getAddress, isError, type Eip1193Provider } from "ethers";
-import { useEffect, useState } from "react";
-import { api, type Deployment } from "./api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, ApiError, type Deployment } from "./api";
 
 type Injected = Eip1193Provider & {
   on(event: string, listener: () => void): void;
@@ -15,12 +15,49 @@ export function message(error: unknown): string {
   return error instanceof Error ? error.message : "Не удалось выполнить запрос.";
 }
 
+type Session = { address: string; chainId: number; expiresAt: number };
+
+function post<T>(path: string, body = {}) {
+  return api<T>("auth/" + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+}
+
 export function useWallet() {
   const [injected, setInjected] = useState<Injected | undefined>(() => window.ethereum);
   const [wallet, setWallet] = useState({ address: "", chainId: 0 });
   const [error, setError] = useState("");
   const [connecting, setConnecting] = useState(false);
-  const [version, setVersion] = useState(0);
+  const [walletRevision, refreshWallet] = useState(0);
+  const [session, setSession] = useState<Session>();
+  const sessionRead = useRef(0);
+  const pending = useRef(false);
+  const forgetSession = useCallback(() => {
+    sessionRead.current++;
+    setSession(undefined);
+  }, []);
+
+  useEffect(() => {
+    async function restore() {
+      if (pending.current) return;
+      const read = ++sessionRead.current;
+      try {
+        const value = await api<Session>("auth/session");
+        if (read === sessionRead.current) setSession(value);
+      } catch (e) {
+        if (read !== sessionRead.current) return;
+        setSession(undefined);
+        if (!(e instanceof ApiError && e.status === 401)) setError(message(e));
+      }
+    }
+    void restore();
+    window.addEventListener("focus", restore);
+    return () => { sessionRead.current++; window.removeEventListener("focus", restore); };
+  }, []);
+
+  useEffect(() => {
+    if (!session) return;
+    const timer = window.setTimeout(forgetSession, Math.max(0, session.expiresAt * 1000 - Date.now()));
+    return () => clearTimeout(timer);
+  }, [session, forgetSession]);
 
   useEffect(() => {
     function announce(event: Event) {
@@ -45,7 +82,6 @@ export function useWallet() {
         ]);
         if (generation === current) {
           setWallet({ address: accounts[0] ? getAddress(accounts[0]) : "", chainId: Number(BigInt(chain)) });
-          setError("");
         }
       } catch (e) { if (generation === current) setError(message(e)); }
     }
@@ -57,16 +93,45 @@ export function useWallet() {
       injected.removeListener("accountsChanged", read);
       injected.removeListener("chainChanged", read);
     };
-  }, [injected, version]);
+  }, [injected, walletRevision]);
 
   async function connect() {
     if (!injected) { setError("Откройте страницу в браузере с расширением MetaMask."); return; }
+    if (pending.current) return;
+    pending.current = true;
+    forgetSession();
     setConnecting(true);
+    setError("");
     try {
-      await injected.request({ method: "eth_requestAccounts" });
-      setVersion(v => v + 1);
+      const [selected] = await injected.request({ method: "eth_requestAccounts" }) as string[];
+      if (!selected) throw new Error("Выберите аккаунт в MetaMask.");
+      const address = getAddress(selected);
+      const readChain = async () => Number(BigInt(await injected.request({method: "eth_chainId"}) as string));
+      const chainId = await readChain();
+      refreshWallet(value => value + 1);
+      const challenge = await post<{nonce: string; message: string}>("nonce", {address, chainId});
+      const signer = await new BrowserProvider(injected).getSigner(address);
+      const signature = await signer.signMessage(challenge.message);
+      const [active] = await injected.request({method: "eth_accounts"}) as string[];
+      if (!active || getAddress(active) !== address || await readChain() !== chainId) {
+        throw new Error("Аккаунт или сеть изменились. Повторите вход.");
+      }
+      setSession(await post<Session>("verify", {nonce: challenge.nonce, signature}));
     } catch (e) { setError(message(e)); }
-    finally { setConnecting(false); }
+    finally { pending.current = false; setConnecting(false); }
+  }
+
+  async function logout() {
+    if (pending.current) return;
+    pending.current = true;
+    sessionRead.current++;
+    setConnecting(true);
+    setError("");
+    try {
+      await post("logout");
+      forgetSession();
+    } catch (e) { setError(message(e)); }
+    finally { pending.current = false; setConnecting(false); }
   }
 
   async function checkedSigner(expected: Deployment) {
@@ -88,5 +153,6 @@ export function useWallet() {
   async function signedContract(dep: Deployment) {
     return new Contract(dep.address, dep.abi, await checkedSigner(dep));
   }
-  return { ...wallet, error, connect, connecting, signedContract, checkedSigner };
+  const signedIn = session?.address === wallet.address && session?.chainId === wallet.chainId;
+  return { ...wallet, signedIn, forgetSession, logout, error, connect, connecting, signedContract, checkedSigner };
 }

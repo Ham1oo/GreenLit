@@ -1,4 +1,5 @@
 import { parseEther } from "ethers";
+import type { Campaign } from "./api";
 
 export const origins = ["Human-Made", "AI-Assisted", "AI-Native"] as const;
 export type Origin = typeof origins[number];
@@ -40,4 +41,9 @@ export function timeLeft(seconds: number) {
   if (seconds < 3600) return Math.ceil(seconds / 60) + " мин.";
   if (seconds < 86400) return Math.ceil(seconds / 3600) + " ч";
   return Math.ceil(seconds / 86400) + " дн.";
+}
+
+export function canClaimPass(film: Campaign) {
+  const supporter = film.supporter;
+  return supporter && supporter.number !== "0" && supporter.tokenId === "0" && [1, 4].includes(film.settlement?.status ?? -1);
 }
