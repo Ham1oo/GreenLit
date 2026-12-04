@@ -18,47 +18,55 @@ import (
 )
 
 type settlementCard struct {
-	ClockTime    uint64 `json:"clockTime"`
-	Status       uint8  `json:"status"`
-	Milestone    uint8  `json:"milestone"`
-	ProofDue     string `json:"proofDue"`
-	WindowEnd    string `json:"windowEnd"`
-	BlockTime    uint64 `json:"blockTime"`
-	Withdrawable string `json:"withdrawableWei"`
-	Stake        string `json:"stakeWei"`
-	Refund       string `json:"refundWei"`
-	CanRefund    bool   `json:"canRefund"`
-	HasDisputed  bool   `json:"hasDisputed"`
-	ProofURI     string `json:"proofURI,omitempty"`
-	FileHash     string `json:"fileHash,omitempty"`
+	ClockTime      uint64 `json:"clockTime"`
+	Status         uint8  `json:"status"`
+	Milestone      uint8  `json:"milestone"`
+	ProofDue       string `json:"proofDue"`
+	WindowEnd      string `json:"windowEnd"`
+	BlockTime      uint64 `json:"blockTime"`
+	Withdrawable   string `json:"withdrawableWei"`
+	Stake          string `json:"stakeWei"`
+	Refund         string `json:"refundWei"`
+	CanRefund      bool   `json:"canRefund"`
+	HasDisputed    bool   `json:"hasDisputed"`
+	ProofURI       string `json:"proofURI,omitempty"`
+	FileHash       string `json:"fileHash,omitempty"`
+	DisputedWeight string `json:"disputedWeightWei"`
 }
 
 type milestoneCard struct {
-	Share    uint16 `json:"share"`
-	URI      string `json:"uri,omitempty"`
-	FileHash string `json:"fileHash,omitempty"`
+	Share          uint16 `json:"share"`
+	URI            string `json:"uri,omitempty"`
+	FileHash       string `json:"fileHash,omitempty"`
+	DisputedWeight string `json:"disputedWeightWei"`
 }
 
 type card struct {
-	Origin          *uint8          `json:"origin,omitempty"`
-	SilverWei       string          `json:"silverWei,omitempty"`
-	GoldWei         string          `json:"goldWei,omitempty"`
-	ReleasedWei     string          `json:"releasedWei,omitempty"`
-	RemainingWei    string          `json:"remainingWei,omitempty"`
-	Milestones      []milestoneCard `json:"milestones,omitempty"`
-	MetadataError   string          `json:"metadataError,omitempty"`
-	Supporter       *supporterCard  `json:"supporter,omitempty"`
-	YesCount        *int64          `json:"yesCount,omitempty"`
-	Settlement      *settlementCard `json:"settlement,omitempty"`
-	ID              string          `json:"id"`
-	Author          common.Address  `json:"author"`
-	GoalWei         string          `json:"goalWei"`
-	RaisedWei       string          `json:"raisedWei"`
-	Deadline        string          `json:"deadline"`
-	MetadataHash    string          `json:"metadataHash"`
-	Metadata        json.RawMessage `json:"metadata,omitempty"`
-	ContributionWei string          `json:"contributionWei,omitempty"`
-	RefundedWei     string          `json:"refundedWei,omitempty"`
+	Origin           *uint8          `json:"origin,omitempty"`
+	SilverWei        string          `json:"silverWei,omitempty"`
+	GoldWei          string          `json:"goldWei,omitempty"`
+	ReleasedWei      string          `json:"releasedWei,omitempty"`
+	RemainingWei     string          `json:"remainingWei,omitempty"`
+	Milestones       []milestoneCard `json:"milestones,omitempty"`
+	MetadataError    string          `json:"metadataError,omitempty"`
+	Supporter        *supporterCard  `json:"supporter,omitempty"`
+	YesCount         *int64          `json:"yesCount,omitempty"`
+	Settlement       *settlementCard `json:"settlement,omitempty"`
+	ID               string          `json:"id"`
+	Author           common.Address  `json:"author"`
+	GoalWei          string          `json:"goalWei"`
+	RaisedWei        string          `json:"raisedWei"`
+	Deadline         string          `json:"deadline"`
+	MetadataHash     string          `json:"metadataHash"`
+	Metadata         json.RawMessage `json:"metadata,omitempty"`
+	ContributionWei  string          `json:"contributionWei,omitempty"`
+	RefundedWei      string          `json:"refundedWei,omitempty"`
+	RefundTx         string          `json:"refundTx,omitempty"`
+	WithdrawnWei     string          `json:"withdrawnWei,omitempty"`
+	FutureWei        string          `json:"futureWei,omitempty"`
+	RefundPoolWei    string          `json:"refundPoolWei,omitempty"`
+	TotalRefundedWei string          `json:"totalRefundedWei,omitempty"`
+	History          []chain.Event   `json:"history,omitempty"`
 }
 
 type supporterCard struct {
@@ -134,6 +142,19 @@ func campaignCard(ctx context.Context, db *store.Store, s *chain.Snapshot, id *b
 			return card{}, err
 		}
 		result.ReleasedWei = ledger.Released.String()
+		result.WithdrawnWei = new(big.Int).Sub(ledger.Released, ledger.Withdrawable).String()
+		result.TotalRefundedWei = ledger.Refunded.String()
+		result.RefundPoolWei = "0"
+		result.FutureWei = "0"
+		if state.Status == 2 {
+			result.RefundPoolWei = c.Raised.String()
+		}
+		if state.Status == 3 {
+			result.RefundPoolWei = ledger.RefundPool.String()
+		}
+		if state.Status == 0 || state.Status == 1 {
+			result.FutureWei = new(big.Int).Sub(c.Raised, ledger.Released).String()
+		}
 		remaining := new(big.Int).Sub(c.Raised, ledger.Released)
 		if state.Status == 3 {
 			remaining.Set(ledger.RefundPool)
@@ -145,11 +166,20 @@ func campaignCard(ctx context.Context, db *store.Store, s *chain.Snapshot, id *b
 				return card{}, err
 			}
 			for _, m := range stages {
-				item := milestoneCard{Share: m.Share, URI: m.Uri}
+				item := milestoneCard{Share: m.Share, URI: m.Uri, DisputedWeight: m.DisputedWeight.String()}
 				if m.Uri != "" {
 					item.FileHash = common.Hash(m.FileHash).Hex()
 				}
 				result.Milestones = append(result.Milestones, item)
+			}
+			result.History, err = s.History(ctx, id)
+			if err != nil {
+				return card{}, err
+			}
+			for _, event := range result.History {
+				if event.Name == "Refunded" && strings.EqualFold(event.Account, backer) {
+					result.RefundedWei, result.RefundTx = event.AmountWei, event.Transaction
+				}
 			}
 		}
 		info := &settlementCard{
@@ -157,7 +187,7 @@ func campaignCard(ctx context.Context, db *store.Store, s *chain.Snapshot, id *b
 			Status:    state.Status, Milestone: state.Milestone, ProofDue: state.ProofDue.String(),
 			WindowEnd: state.WindowEnd.String(), BlockTime: s.BlockTime, Withdrawable: state.Withdrawable.String(),
 			Stake: state.Stake.String(), Refund: state.RefundWei.String(), CanRefund: state.CanRefund,
-			HasDisputed: state.HasDisputed,
+			HasDisputed: state.HasDisputed, DisputedWeight: "0",
 		}
 		if state.WindowEnd.Sign() > 0 {
 			m, err := s.Milestone(ctx, id, state.Milestone)
@@ -166,6 +196,7 @@ func campaignCard(ctx context.Context, db *store.Store, s *chain.Snapshot, id *b
 			}
 			info.ProofURI = m.Uri
 			info.FileHash = common.Hash(m.FileHash).Hex()
+			info.DisputedWeight = m.DisputedWeight.String()
 		}
 		result.Settlement = info
 	}
@@ -197,6 +228,7 @@ func accountDashboard(ctx context.Context, db *store.Store, s *chain.Snapshot, v
 		// getBackerInfo returns lifetime contributions, including after a refund.
 		if c.ContributionWei != "0" {
 			c.RefundedWei = item.RefundedWei
+			c.RefundTx = item.RefundTx
 			result.Supported = append(result.Supported, c)
 		}
 		if c.Supporter != nil && c.Supporter.Invitations != "0" {

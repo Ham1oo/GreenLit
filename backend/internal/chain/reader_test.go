@@ -86,3 +86,60 @@ func TestAccountCampaigns(t *testing.T) {
 		}
 	}
 }
+
+func (r *logReader) GetBlockByHash(_ common.Hash, _ bool) *types.Header {
+	return &types.Header{Number: big.NewInt(12), Difficulty: big.NewInt(0), Time: 1796400000, Extra: []byte{}}
+}
+
+func TestSettlementHistory(t *testing.T) {
+	contract, err := abi.JSON(strings.NewReader(`[
+		{"type":"event","name":"Finalized","inputs":[{"name":"id","type":"uint256","indexed":true},{"name":"status","type":"uint8"}]},
+		{"type":"event","name":"ProofSubmitted","inputs":[{"name":"id","type":"uint256","indexed":true},{"name":"milestone","type":"uint8","indexed":true},{"name":"uri","type":"string"},{"name":"fileHash","type":"bytes32"},{"name":"windowEnd","type":"uint256"}]},
+		{"type":"event","name":"Disputed","inputs":[{"name":"id","type":"uint256","indexed":true},{"name":"milestone","type":"uint8","indexed":true},{"name":"backer","type":"address","indexed":true},{"name":"reason","type":"uint8"},{"name":"weight","type":"uint256"}]},
+		{"type":"event","name":"MilestoneReleased","inputs":[{"name":"id","type":"uint256","indexed":true},{"name":"milestone","type":"uint8","indexed":true},{"name":"amount","type":"uint256"},{"name":"status","type":"uint8"}]},
+		{"type":"event","name":"Cancelled","inputs":[{"name":"id","type":"uint256","indexed":true},{"name":"milestone","type":"uint8","indexed":true},{"name":"refundPool","type":"uint256"},{"name":"refundBase","type":"uint256"}]},
+		{"type":"event","name":"Refunded","inputs":[{"name":"id","type":"uint256","indexed":true},{"name":"backer","type":"address","indexed":true},{"name":"amount","type":"uint256"}]},
+		{"type":"event","name":"StakeWithdrawn","inputs":[{"name":"id","type":"uint256","indexed":true},{"name":"author","type":"address","indexed":true},{"name":"amount","type":"uint256"}]},
+		{"type":"event","name":"ReleasedWithdrawn","inputs":[{"name":"id","type":"uint256","indexed":true},{"name":"author","type":"address","indexed":true},{"name":"amount","type":"uint256"}]}
+	]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := big.NewInt(9)
+	account := common.HexToAddress("0x42")
+	entry := func(name string, indexed []common.Hash, args ...any) types.Log {
+		event := contract.Events[name]
+		data, err := event.Inputs.NonIndexed().Pack(args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return types.Log{Topics: append([]common.Hash{event.ID, common.BigToHash(id)}, indexed...), Data: data,
+			BlockNumber: 12, BlockHash: common.HexToHash("0x12"), TxHash: common.HexToHash("0x123")}
+	}
+	reader := &logReader{batches: [][]types.Log{{
+		entry("ProofSubmitted", []common.Hash{{}}, "https://example.org/proof", [32]byte{1}, big.NewInt(1796400120)),
+		entry("Disputed", []common.Hash{{}, common.BytesToHash(account.Bytes())}, uint8(2), big.NewInt(30)),
+		entry("Refunded", []common.Hash{common.BytesToHash(account.Bytes())}, big.NewInt(0)),
+	}}}
+	server := rpc.NewServer()
+	if err := server.RegisterName("eth", reader); err != nil {
+		t.Fatal(err)
+	}
+	defer server.Stop()
+	s := Snapshot{Deployment: Deployment{Address: common.HexToAddress("0x1234"), BlockNumber: 7}, head: big.NewInt(12), client: ethclient.NewClient(rpc.DialInProc(server)), contract: contract}
+	defer s.Close()
+	events, err := s.History(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 3 || events[0].WindowEnd != "1796400120" || events[0].Milestone == nil || *events[0].Milestone != 0 ||
+		events[1].Account != account.Hex() || events[1].AmountWei != "30" || events[1].Reason == nil || *events[1].Reason != 2 ||
+		events[2].AmountWei != "0" || events[2].Account != account.Hex() || events[2].Transaction != common.HexToHash("0x123").Hex() || events[2].Time != 1796400000 {
+		t.Fatalf("unexpected decoded history: %+v", events)
+	}
+	q := reader.queries[0]
+	if q.FromBlock != 7 || q.ToBlock != 12 || !slices.Equal(q.Address, []common.Address{s.Deployment.Address}) ||
+		len(q.Topics) != 2 || !slices.Equal(q.Topics[1], []common.Hash{common.BigToHash(id)}) {
+		t.Fatalf("history is not scoped to campaign snapshot: %+v", q)
+	}
+}

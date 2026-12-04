@@ -110,6 +110,7 @@ func (s *Snapshot) IDs(ctx context.Context) ([]*big.Int, error) {
 type AccountCampaign struct {
 	ID          *big.Int
 	RefundedWei string // Empty before a claim. A confirmed payout can be zero wei.
+	RefundTx    string
 }
 
 // All four events index the campaign ID and the relevant account in that order.
@@ -135,6 +136,7 @@ func (s *Snapshot) AccountCampaigns(ctx context.Context, account common.Address)
 				return errors.New("invalid Refunded amount")
 			}
 			item.RefundedWei = new(big.Int).SetBytes(entry.Data).String()
+			item.RefundTx = entry.TxHash.Hex()
 		}
 		byID[key] = item
 		return nil
@@ -148,6 +150,84 @@ func (s *Snapshot) AccountCampaigns(ctx context.Context, account common.Address)
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].ID.Cmp(items[j].ID) > 0 })
 	return items, nil
+}
+
+// History is read from the same deployment and upper block as the state calls.
+// No browser storage is used to infer payments or accepted milestones.
+type Event struct {
+	Name        string `json:"name"`
+	Transaction string `json:"transaction"`
+	Block       uint64 `json:"block"`
+	Time        uint64 `json:"time"`
+	Milestone   *uint8 `json:"milestone,omitempty"`
+	Account     string `json:"account,omitempty"`
+	AmountWei   string `json:"amountWei,omitempty"`
+	WindowEnd   string `json:"windowEnd,omitempty"`
+	Reason      *uint8 `json:"reason,omitempty"`
+}
+
+func (s *Snapshot) History(ctx context.Context, id *big.Int) ([]Event, error) {
+	topics := []common.Hash{}
+	for _, name := range []string{"Finalized", "ProofSubmitted", "Disputed", "MilestoneReleased", "Cancelled", "Refunded", "StakeWithdrawn", "ReleasedWithdrawn"} {
+		event, ok := s.contract.Events[name]
+		if !ok {
+			return nil, fmt.Errorf("%s missing from settlement ABI", name)
+		}
+		topics = append(topics, event.ID)
+	}
+	result := []Event{}
+	times := map[common.Hash]uint64{}
+	err := s.scanCampaignEvents(ctx, [][]common.Hash{topics, {common.BigToHash(id)}}, func(_ *big.Int, log types.Log) error {
+		definition, err := s.contract.EventByID(log.Topics[0])
+		if err != nil {
+			return err
+		}
+		values := map[string]any{}
+		if err := s.contract.UnpackIntoMap(values, definition.Name, log.Data); err != nil {
+			return err
+		}
+		if _, ok := times[log.BlockHash]; !ok {
+			header, err := s.client.HeaderByHash(ctx, log.BlockHash)
+			if err != nil {
+				return err
+			}
+			times[log.BlockHash] = header.Time
+		}
+		event := Event{Name: definition.Name, Transaction: log.TxHash.Hex(), Block: log.BlockNumber, Time: times[log.BlockHash]}
+		switch definition.Name {
+		case "ProofSubmitted", "Disputed", "MilestoneReleased", "Cancelled":
+			if len(log.Topics) < 3 {
+				return errors.New("missing milestone topic")
+			}
+			index := uint8(log.Topics[2].Big().Uint64())
+			event.Milestone = &index
+		case "Refunded", "StakeWithdrawn", "ReleasedWithdrawn":
+			if len(log.Topics) < 3 {
+				return errors.New("missing account topic")
+			}
+			event.Account = common.BytesToAddress(log.Topics[2].Bytes()).Hex()
+		}
+		if definition.Name == "Disputed" {
+			if len(log.Topics) < 4 {
+				return errors.New("missing dispute account")
+			}
+			event.Account = common.BytesToAddress(log.Topics[3].Bytes()).Hex()
+			reason := values["reason"].(uint8)
+			event.Reason = &reason
+		}
+		if amount, ok := values["amount"].(*big.Int); ok {
+			event.AmountWei = amount.String()
+		}
+		if weight, ok := values["weight"].(*big.Int); ok {
+			event.AmountWei = weight.String()
+		}
+		if end, ok := values["windowEnd"].(*big.Int); ok {
+			event.WindowEnd = end.String()
+		}
+		result = append(result, event)
+		return nil
+	})
+	return result, err
 }
 
 func (s *Snapshot) scanCampaignEvents(ctx context.Context, topics [][]common.Hash, visit func(*big.Int, types.Log) error) error {
