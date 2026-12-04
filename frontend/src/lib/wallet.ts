@@ -12,6 +12,11 @@ export function message(error: unknown): string {
   if (isError(error, "ACTION_REJECTED") || (error as {code?: number})?.code === 4001) {
     return "Отклонено в кошельке.";
   }
+  if (isError(error, "INSUFFICIENT_FUNDS")) return "Недостаточно ETH для суммы операции и комиссии сети.";
+  if (isError(error, "CALL_EXCEPTION")) return "Контракт отклонил действие: " + (error.reason ?? error.shortMessage) + ". Обновите состояние кампании.";
+  if (isError(error, "NETWORK_ERROR") || isError(error, "SERVER_ERROR") || isError(error, "TIMEOUT")) {
+    return "Нет ответа RPC кошелька. Проверьте соединение. Статус выплаты проверяйте по квитанции и истории контракта.";
+  }
   return error instanceof Error ? error.message : "Не удалось выполнить запрос.";
 }
 

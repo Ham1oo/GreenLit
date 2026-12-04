@@ -156,3 +156,12 @@ summary { cursor: pointer; font-weight: 650; }
   .filters { gap: .35rem; }
   .filters button { font-size: .8rem; padding: .48rem .66rem; }
 }
+.settlement { scroll-margin-top: 1rem; }
+.settlement h2 { font-size: clamp(1.7rem, 3vw, 2.4rem); }
+.flow { color: var(--green); line-height: 1.8; }
+.rules { margin-top: 1.4rem; padding: 1rem; border: 1px solid var(--line); border-radius: .7rem; }
+.rules ul { padding-left: 1.25rem; }
+.rules li { margin-block: .75rem; }
+.event-history { padding-left: 1.3rem; }
+.event-history li { margin-block: 1rem; }
+.settlement code, .event-history code { font-size: .8rem; }

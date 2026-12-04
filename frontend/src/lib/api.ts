@@ -39,10 +39,15 @@ export type Settlement = {
   clockTime?: number; status: number; milestone: number; proofDue: string; windowEnd: string; blockTime: number;
   withdrawableWei: string; stakeWei: string; refundWei: string; canRefund: boolean;
   hasDisputed: boolean; proofURI?: string; fileHash?: string;
+  disputedWeightWei?: string;
 };
+export type ChainEvent = { name: string; transaction: string; block: number; time: number; milestone?: number;
+  account?: string; amountWei?: string; windowEnd?: string; reason?: number };
 export type Campaign = {
   origin?: number; silverWei?: string; goldWei?: string; releasedWei?: string; remainingWei?: string;
-  metadataError?: string; milestones?: { share: number; uri?: string; fileHash?: string }[];
+  metadataError?: string; milestones?: { share: number; uri?: string; fileHash?: string; disputedWeightWei?: string }[];
+  withdrawnWei?: string; futureWei?: string; refundPoolWei?: string; totalRefundedWei?: string;
+  history?: ChainEvent[]; refundTx?: string;
   settlement?: Settlement;
   id: string;
   author: string;

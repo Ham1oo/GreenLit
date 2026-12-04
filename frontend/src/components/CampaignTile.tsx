@@ -2,7 +2,7 @@ import { formatEther } from "ethers";
 import { useState, type ReactNode } from "react";
 import type { Campaign, Metadata } from "../lib/api";
 import { categories, origins, timeLeft } from "../lib/funding";
-import { statuses } from "./SettlementPanel";
+import { campaignStatus } from "./SettlementPanel";
 
 export function CopyButton({value, label}: {value: string; label: string}) {
   const [result, setResult] = useState("");
@@ -53,10 +53,9 @@ export function CampaignTile({film, now, featured = false, children}: {
   film: Campaign; now: number; featured?: boolean; children?: ReactNode;
 }) {
   const end = Number(film.deadline);
-  const status = film.settlement?.status;
-  const timing = status ? statuses[status] : end > now ? "До конца сбора · " + timeLeft(end - now) : "Срок сбора истёк";
+  const timing = campaignStatus(film, now) + (end > now ? " · " + timeLeft(end - now) : "");
   const Heading = children ? "h3" : "h2";
-  return <article className={featured ? "tile featured" : "tile"}><a href={"?campaign=" + film.id}>
+  return <article className={featured ? "tile featured" : "tile"}><a href={"?campaign=" + film.id + (children ? "#settlement" : "")}>
     <Cover src={film.metadata?.coverUrl}/>
     <div className="card-body">
       <CampaignMeta film={film}/>
@@ -65,7 +64,7 @@ export function CampaignTile({film, now, featured = false, children}: {
       <Progress film={film}/>
       {children ?? <>
         <p className="tile-time">{timing} · <Deadline seconds={film.deadline}/></p>
-        <span className="tile-link">Открыть проект <span aria-hidden="true">↗</span></span>
+        <span className="tile-link">К этапам, выплатам и возвратам <span aria-hidden="true">↗</span></span>
       </>}
     </div></a></article>;
 }

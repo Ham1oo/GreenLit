@@ -2,33 +2,14 @@ import { formatEther } from "ethers";
 import type { Campaign, Dashboard } from "../lib/api";
 import { canClaimPass } from "../lib/funding";
 import { CampaignTile } from "./CampaignTile";
-import { statuses, useCampaignTime } from "./SettlementPanel";
-
-const date = (seconds: string) => new Date(Number(seconds) * 1000).toLocaleString("ru-RU");
-
-function nextStep(film: Campaign, now: number, author: boolean) {
-  const state = film.settlement;
-  if (!state || state.status === 0) {
-    if (!state) return "Срок сбора · " + date(film.deadline);
-    if (now >= Number(film.deadline)) return "Срок истёк. Можно завершить сбор.";
-    return (author ? "Завершить сбор можно с " : "Внести ещё один взнос до ") + date(film.deadline);
-  }
-  if (state.status !== 1) return;
-  if (state.windowEnd === "0") {
-    if (now >= Number(state.proofDue)) return "Срок сдачи истёк. Можно отменить кампанию.";
-    return (author ? "Предъявить материал до " : "Ожидаем материал автора до ") + date(state.proofDue);
-  }
-  if (now >= Number(state.windowEnd)) return "Срок возражений истёк. Можно принять этап.";
-  if (author) return "Принять этап можно с " + date(state.windowEnd);
-  return (state.hasDisputed ? "Ваше возражение учтено. Окно открыто до " : "Возразить до ") + date(state.windowEnd);
-}
+import { campaignStatus, nextStep, useCampaignTime } from "./SettlementPanel";
 
 function CampaignStage({film, now, author = false}: {film: Campaign; now: number; author?: boolean}) {
   const state = film.settlement;
   const showMilestone = state && (state.status === 1 || state.status === 3);
   const step = nextStep(film, now, author);
   return <>
-    {state && <strong>{state.status === 0 && now >= Number(film.deadline) ? "Ожидает завершения сбора" : statuses[state.status]}</strong>}
+    {state && <strong>{campaignStatus(film, now)}</strong>}
     {showMilestone && <p>Этап {state.milestone + 1} · {film.metadata?.milestones[state.milestone] ?? "Материал проекта"}</p>}
     {step && <p>{step}</p>}
   </>;
@@ -45,7 +26,7 @@ export function AccountDashboard({data}: {data: Dashboard}) {
         {film.settlement && BigInt(film.settlement.withdrawableWei) > 0n && <p>Вывести начисленное · {formatEther(film.settlement.withdrawableWei)} ETH</p>}
         {film.settlement && [2, 4].includes(film.settlement.status) && BigInt(film.settlement.stakeWei) > 0n &&
           <p>Забрать залог · {formatEther(film.settlement.stakeWei)} ETH</p>}
-        <span className="tile-link">Управлять проектом →</span>
+        <span className="tile-link">К материалам и выводу →</span>
       </CampaignTile>)}</div> : <p className="empty">У вас пока нет опубликованных проектов. <a href="?view=create">Создать проект</a></p>}
     </section>
     <section aria-labelledby="supported"><h2 id="supported">Я поддержал</h2>
@@ -58,13 +39,13 @@ export function AccountDashboard({data}: {data: Dashboard}) {
         {canClaimPass(film) && <p>Получить NFT</p>}
         {film.settlement?.canRefund && <p>Получить возврат · {formatEther(film.settlement.refundWei)} ETH</p>}
         {film.refundedWei !== undefined && <p>Возврат получен · {formatEther(film.refundedWei)} ETH</p>}
-        <span className="tile-link">Открыть кампанию →</span>
+        <span className="tile-link">К проверке, возражению и возврату →</span>
       </CampaignTile>)}</div> : <p className="empty">У вас пока нет подтверждённых взносов. <a href="/">Открыть каталог</a></p>}
     </section>
     <section aria-labelledby="invitations"><h2 id="invitations">Приглашения Ambassador</h2>
       {invitations.length ? <div className="feed">{invitations.map(film => <CampaignTile key={film.id} film={film} now={now}>
         <p>Вкладчиков по вашей ссылке · {film.supporter?.invitations}</p>
-        <span className="tile-link">Открыть кампанию →</span>
+        <span className="tile-link">К проверке, возражению и возврату →</span>
       </CampaignTile>)}</div> : <p className="empty">Пока никто не внёс первый взнос по вашей ссылке.</p>}
     </section>
   </div>;

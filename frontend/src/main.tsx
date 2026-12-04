@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Contract, getAddress, isAddress, keccak256, Interface, ZeroAddress, type ContractTransactionResponse } from "ethers";
+import { Contract, getAddress, isAddress, isError, keccak256, Interface, ZeroAddress, type ContractTransactionResponse } from "ethers";
 import { CampaignCard } from "./components/CampaignCard";
 import { AccountDashboard } from "./components/AccountDashboard";
 import { AuthorMedia, CampaignTile, Cover, CopyButton, WalletAddress } from "./components/CampaignTile";
@@ -55,13 +55,14 @@ function App() {
   const [loadError, setLoadError] = useState("");
   const [draftVersion, newDraft] = useState(0);
   const [status, setStatus] = useState("");
+  const [statusOwner, setStatusOwner] = useState("");
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState("");
   const [createdId, setCreatedId] = useState("");
-  const [transactions, setTransactions] = useState<{hash: string; chainId: number; from?: string}[]>(() => {
+  const [transactions, setTransactions] = useState<{hash: string; chainId: number; from?: string; contract: string; campaign?: string; deploymentBlockHash: string}[]>(() => {
     try {
       const history = JSON.parse(sessionStorage.getItem("transactions") ?? "[]");
-      return Array.isArray(history) ? history.filter(tx => tx && /^0x[0-9a-f]{64}$/i.test(tx.hash) && Number.isInteger(tx.chainId)) : [];
+      return Array.isArray(history) ? history.filter(tx => tx && /^0x[0-9a-f]{64}$/i.test(tx.hash) && Number.isInteger(tx.chainId) && tx.contract && tx.deploymentBlockHash) : [];
     } catch { return []; }
   });
   useEffect(() => {
@@ -75,6 +76,7 @@ function App() {
     const controller = new AbortController();
     const { signal } = controller;
     setLoadError("");
+    let loading = false;
     async function load() {
       const verify = (rows: Campaign[]) => Promise.all(rows.map(row => verifyCampaign(row, signal)));
       if (personal && wallet.signedIn) {
@@ -104,20 +106,37 @@ function App() {
       films = await verify(films);
       if (!signal.aborted) setFeed({ key, dep, films, draft, draftCount });
     }
-    load().catch(e => { if (signal.aborted) return;
-      if (e instanceof ApiError && e.status === 401) wallet.forgetSession();
-      else setLoadError(message(e)); });
-    return () => controller.abort();
+    async function update() {
+      if (loading || signal.aborted || locked.current) return;
+      loading = true;
+      try { await load(); if (!signal.aborted) setLoadError(""); }
+      catch (e) { if (signal.aborted) return;
+        if (e instanceof ApiError && e.status === 401) wallet.forgetSession();
+        else setLoadError(message(e));
+      } finally { loading = false; }
+    }
+    void update();
+    const timer = window.setInterval(() => { if (!document.hidden) void update(); }, 10000);
+    const visible = () => { if (!document.hidden) void update(); };
+    window.addEventListener("focus", visible);
+    document.addEventListener("visibilitychange", visible);
+    return () => { controller.abort(); clearInterval(timer); window.removeEventListener("focus", visible); document.removeEventListener("visibilitychange", visible); };
   }, [key, wallet.address, wallet.chainId, wallet.signedIn, wallet.forgetSession]);
 
   const wrongNetwork = current && wallet.chainId !== 0 && wallet.chainId !== current.dep.chainId;
-  const disabled = busy || !current || !wallet.signedIn || !!wrongNetwork;
+  const disabledReason = busy ? "Ожидается транзакция или ответ кошелька. Повторное действие временно недоступно." :
+    loadError ? "Данные не обновились: " + loadError + " Действия отключены до успешного обновления." :
+    !current ? "Данные загружаются." : wrongNetwork ? `Выберите в кошельке сеть ${current.dep.chainId}.` :
+    !wallet.signedIn ? "Для действий войдите с нужным аккаунтом кошелька в сети проекта." : "";
+  const disabled = !!disabledReason;
+  const identity = [wallet.address, wallet.chainId, current?.dep.address, current?.dep.blockHash].join("/");
 
   async function perform(action: (dep: Deployment) => Promise<void>, initial: string) {
     if (locked.current || disabled || !current) return;
     locked.current = true;
     setBusy(true);
     setStatus(initial);
+    setStatusOwner(identity);
     setCreatedId("");
     try {
       await action(current.dep);
@@ -129,14 +148,20 @@ function App() {
     }
   }
 
-  function transact(send: (dep: Deployment) => Promise<{ tx: ContractTransactionResponse; contract: Contract }>) {
+  function transact(send: (dep: Deployment) => Promise<{ tx: ContractTransactionResponse; contract: Contract }>, campaign?: string) {
     return perform(async dep => {
       const { tx, contract } = await send(dep);
-      const submitted = {hash: tx.hash, chainId: dep.chainId, from: tx.from};
+      const submitted = {hash: tx.hash, chainId: dep.chainId, from: tx.from, contract: dep.address, campaign, deploymentBlockHash: dep.blockHash};
       setTransactions(history => [submitted, ...history]);
       setStatus("Отправлено. Ждём подтверждения…");
       try {
-        const receipt = await tx.wait();
+        const receipt = await tx.wait().catch(e => {
+          if (isError(e, "TRANSACTION_REPLACED") && !e.cancelled && e.receipt?.status === 1) {
+            setTransactions(history => [{...submitted, hash: e.replacement.hash}, ...history.filter(item => item.hash !== tx.hash)]);
+            return e.receipt;
+          }
+          throw e;
+        });
         if (!receipt || receipt.status !== 1) throw new Error("Транзакция не выполнена.");
         const event = receipt.logs.filter(l => l.address.toLowerCase() === dep.address.toLowerCase())
           .map(l => contract.interface.parseLog(l)).find(l => l?.name === "CampaignCreated");
@@ -203,15 +228,15 @@ function App() {
       const tx = ref ? await contract.contributeWithReferral(id, getAddress(ref), { value })
         : await contract.contribute(id, { value });
       return { contract, tx };
-    });
+    }, id);
   }
 
   function settle(id: string, action: SettlementAction) {
     void transact(async dep => {
+      const hash = action.name === "submitProof" ? keccak256(new Uint8Array(await action.file.arrayBuffer())) : undefined;
       const contract = await wallet.signedContract(dep);
       switch (action.name) {
         case "submitProof": {
-          const hash = keccak256(new Uint8Array(await action.file.arrayBuffer()));
           return { contract, tx: await contract.submitProof(id, action.milestone, action.uri, hash) };
         }
         case "dispute":
@@ -221,13 +246,15 @@ function App() {
         default:
           return { contract, tx: await contract[action.name](id) };
       }
-    });
+    }, id);
   }
 
   const legacy = current && !new Interface(current.dep.abi).hasFunction("getSettlement");
   const preview = current?.draft;
   const activeAddress = wallet.signedIn && !wrongNetwork ? wallet.address : "";
-  const history = personal ? transactions.filter(tx => activeAddress && tx.from === activeAddress && tx.chainId === current?.dep.chainId) : transactions;
+  const history = transactions.filter(tx => activeAddress && tx.from?.toLowerCase() === activeAddress.toLowerCase() &&
+    tx.chainId === current?.dep.chainId && tx.contract.toLowerCase() === current.dep.address.toLowerCase() &&
+    tx.deploymentBlockHash === current.dep.blockHash && (!detail || tx.campaign === campaignId));
   const now = useCampaignTime(current?.films[0]?.settlement?.clockTime ?? current?.films[0]?.settlement?.blockTime);
   const films = current?.films.filter(film => detail || !filter ||
     (film.origin === undefined ? film.metadata?.disclosure.mode : origins[film.origin]) === filter) ?? [];
@@ -235,7 +262,7 @@ function App() {
   const title = personal ? "Личный кабинет" : creating ? "Создать проект" : detail
     ? preview?.title ?? films[0]?.metadata?.title ?? (draftHash ? "Черновик" : "Кампания") : "Кампании";
   useEffect(() => { document.title = title + " · GreenLit"; }, [title]);
-  const activity = status && <p role="status" className="status">{status} {createdId && <a href={"?campaign=" + createdId}>Открыть кампанию</a>}</p>;
+  const activity = status && statusOwner === identity && <p role="status" className="status">{status} {createdId && <a href={"?campaign=" + createdId}>Открыть кампанию</a>}</p>;
   return <>
     <a className="skip" href="#content">Перейти к содержимому</a>
     <header><div className="masthead">
@@ -258,7 +285,7 @@ function App() {
         {detail ? <a href="/">← Все кампании</a> : <h1>{title}</h1>}
         <button className="refresh secondary" onClick={() => refresh(v => v + 1)}>Обновить</button>
       </div>
-      {legacy && <p role="alert">Для создания кампании с залогом разверните локальный контракт этапа 5.</p>}
+      {legacy && <p role="alert">ABI текущего деплоя не поддерживает settlement. Выплаты недоступны: проверьте версию контракта и манифест. Существующие кампании требуют совместимого интерфейса.</p>}
       {!creating && activity}
       {catalog && <section className="filters" aria-label="Фильтр происхождения">
         {["", ...origins].map(value => <button key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>{value || "Все проекты"}</button>)}
@@ -280,6 +307,7 @@ function App() {
         </div>)}
       {detail && films.map(film => <CampaignCard key={film.id + activeAddress} film={film} address={activeAddress}
         disabled={disabled} passAddress={current?.dep.supporterPass?.address} referrer={referrer}
+        disabledReason={disabledReason} chainId={current?.dep.chainId}
         onLogin={wallet.signedIn ? undefined : wallet.connect} onYes={sayYes} onSupport={support} onSettle={settle}/>)}
       {preview && <article className="draft">
         <div className="project-hero"><Cover src={preview.coverUrl}/>
