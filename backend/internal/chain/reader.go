@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"math/big"
 	"os"
+	"path/filepath"
 	"sort"
+	"strings"
 
 	ethereum "github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/accounts/abi"
@@ -19,7 +21,8 @@ import (
 )
 
 type Deployment struct {
-	SupporterPass *struct {
+	EarlySettlement bool `json:"earlySettlement"`
+	SupporterPass   *struct {
 		Address common.Address  `json:"address"`
 		ABI     json.RawMessage `json:"abi"`
 	} `json:"supporterPass,omitempty"`
@@ -31,14 +34,67 @@ type Deployment struct {
 	TransactionHash common.Hash     `json:"transactionHash"`
 }
 
-type Source struct{ RPC, Path string }
+type Source struct{ RPC, Path, RegistryPath, CreationKey string }
+
+// The default manifest stays the target of historical links. Extra manifests never replace it.
+func (s Source) Sources() ([]Source, error) {
+	result := []Source{{RPC: s.RPC, Path: s.Path}}
+	if s.RegistryPath == "" {
+		return result, nil
+	}
+	raw, err := os.ReadFile(s.RegistryPath)
+	if err != nil {
+		return nil, err
+	}
+	var extra []Source
+	if err = json.Unmarshal(raw, &extra); err != nil {
+		return nil, err
+	}
+	for _, item := range extra {
+		if !filepath.IsAbs(item.Path) {
+			item.Path = filepath.Join(filepath.Dir(s.RegistryPath), item.Path)
+		}
+		if item.RPC == "" {
+			item.RPC = s.RPC
+		}
+		result = append(result, item)
+	}
+	return result, nil
+}
+func (d Deployment) Key() string {
+	return fmt.Sprintf("%d-%s-%s", d.ChainID, strings.ToLower(d.Address.Hex()), strings.ToLower(d.BlockHash.Hex()))
+}
+func (s Source) Select(ctx context.Context, key string) (*Snapshot, error) {
+	if key == "" {
+		return s.Open(ctx)
+	}
+	sources, err := s.Sources()
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range sources {
+		raw, err := os.ReadFile(item.Path)
+		if err != nil {
+			return nil, err
+		}
+		var d Deployment
+		if err = json.Unmarshal(raw, &d); err != nil {
+			return nil, err
+		}
+		if d.Key() == key {
+			return item.Open(ctx)
+		}
+	}
+	return nil, ErrNotFound
+}
 
 type Snapshot struct {
-	Deployment Deployment
-	client     *ethclient.Client
-	contract   abi.ABI
-	head       *big.Int
-	BlockTime  uint64
+	Deployment      Deployment
+	client          *ethclient.Client
+	contract        abi.ABI
+	EarlySettlement bool
+	head            *big.Int
+	BlockTime       uint64
 }
 
 // Reopen the manifest on each request so an atomic local redeployment is visible immediately.
@@ -64,6 +120,15 @@ func (s Source) Open(ctx context.Context) (*Snapshot, error) {
 		client.Close()
 		return nil, err
 	}
+	if _, ok := contract.Methods["contractVersion"]; ok {
+		var version *big.Int
+		if err := snap.read(ctx, &version, "contractVersion"); err != nil {
+			client.Close()
+			return nil, err
+		}
+		snap.EarlySettlement = version.Uint64() == 2
+	}
+	snap.Deployment.EarlySettlement = snap.EarlySettlement
 	return snap, nil
 }
 
@@ -155,6 +220,14 @@ func (s *Snapshot) AccountCampaigns(ctx context.Context, account common.Address)
 // History is read from the same deployment and upper block as the state calls.
 // No browser storage is used to infer payments or accepted milestones.
 type Event struct {
+	ID          string `json:"campaignId,omitempty"`
+	Index       uint   `json:"logIndex"`
+	BlockHash   string `json:"blockHash"`
+	Status      *uint8 `json:"status,omitempty"`
+	URI         string `json:"uri,omitempty"`
+	FileHash    string `json:"fileHash,omitempty"`
+	ClosedAt    string `json:"closedAt,omitempty"`
+	FinalRaised string `json:"finalRaised,omitempty"`
 	Name        string `json:"name"`
 	Transaction string `json:"transaction"`
 	Block       uint64 `json:"block"`
@@ -167,17 +240,32 @@ type Event struct {
 }
 
 func (s *Snapshot) History(ctx context.Context, id *big.Int) ([]Event, error) {
+	return s.Events(ctx, s.Deployment.BlockNumber, s.head.Uint64(), id)
+}
+func (s *Snapshot) Head() uint64 { return s.head.Uint64() }
+func (s *Snapshot) BlockHash(ctx context.Context, number uint64) (string, error) {
+	h, err := s.client.HeaderByNumber(ctx, new(big.Int).SetUint64(number))
+	if err != nil {
+		return "", err
+	}
+	return h.Hash().Hex(), nil
+}
+
+// Inclusive, bounded range; snapshots use one upper block for calls and logs.
+func (s *Snapshot) Events(ctx context.Context, first, last uint64, id *big.Int) ([]Event, error) {
 	topics := []common.Hash{}
-	for _, name := range []string{"Finalized", "ProofSubmitted", "Disputed", "MilestoneReleased", "Cancelled", "Refunded", "StakeWithdrawn", "ReleasedWithdrawn"} {
-		event, ok := s.contract.Events[name]
-		if !ok {
-			return nil, fmt.Errorf("%s missing from settlement ABI", name)
+	for _, name := range []string{"CampaignCreated", "Contributed", "Finalized", "FundingClosed", "ProofSubmitted", "Disputed", "MilestoneReleased", "Cancelled", "Refunded", "StakeWithdrawn", "ReleasedWithdrawn"} {
+		if event, ok := s.contract.Events[name]; ok {
+			topics = append(topics, event.ID)
 		}
-		topics = append(topics, event.ID)
+	}
+	filter := [][]common.Hash{topics}
+	if id != nil {
+		filter = append(filter, []common.Hash{common.BigToHash(id)})
 	}
 	result := []Event{}
 	times := map[common.Hash]uint64{}
-	err := s.scanCampaignEvents(ctx, [][]common.Hash{topics, {common.BigToHash(id)}}, func(_ *big.Int, log types.Log) error {
+	err := s.scanRange(ctx, first, last, filter, func(campaignID *big.Int, log types.Log) error {
 		definition, err := s.contract.EventByID(log.Topics[0])
 		if err != nil {
 			return err
@@ -193,7 +281,7 @@ func (s *Snapshot) History(ctx context.Context, id *big.Int) ([]Event, error) {
 			}
 			times[log.BlockHash] = header.Time
 		}
-		event := Event{Name: definition.Name, Transaction: log.TxHash.Hex(), Block: log.BlockNumber, Time: times[log.BlockHash]}
+		event := Event{ID: campaignID.String(), Index: log.Index, BlockHash: log.BlockHash.Hex(), Name: definition.Name, Transaction: log.TxHash.Hex(), Block: log.BlockNumber, Time: times[log.BlockHash]}
 		switch definition.Name {
 		case "ProofSubmitted", "Disputed", "MilestoneReleased", "Cancelled":
 			if len(log.Topics) < 3 {
@@ -201,7 +289,7 @@ func (s *Snapshot) History(ctx context.Context, id *big.Int) ([]Event, error) {
 			}
 			index := uint8(log.Topics[2].Big().Uint64())
 			event.Milestone = &index
-		case "Refunded", "StakeWithdrawn", "ReleasedWithdrawn":
+		case "CampaignCreated", "Contributed", "Refunded", "StakeWithdrawn", "ReleasedWithdrawn":
 			if len(log.Topics) < 3 {
 				return errors.New("missing account topic")
 			}
@@ -214,6 +302,27 @@ func (s *Snapshot) History(ctx context.Context, id *big.Int) ([]Event, error) {
 			event.Account = common.BytesToAddress(log.Topics[3].Bytes()).Hex()
 			reason := values["reason"].(uint8)
 			event.Reason = &reason
+		}
+		if status, ok := values["status"].(uint8); ok {
+			event.Status = &status
+		}
+		if reason, ok := values["reason"].(uint8); ok {
+			event.Reason = &reason
+		}
+		if uri, ok := values["uri"].(string); ok {
+			event.URI = uri
+		}
+		if h, ok := values["fileHash"].([32]byte); ok {
+			event.FileHash = common.Hash(h).Hex()
+		}
+		if at, ok := values["fundingClosedAt"].(*big.Int); ok {
+			event.ClosedAt = at.String()
+		}
+		if raised, ok := values["finalRaised"].(*big.Int); ok {
+			event.FinalRaised = raised.String()
+		}
+		if pool, ok := values["refundPool"].(*big.Int); ok {
+			event.AmountWei = pool.String()
 		}
 		if amount, ok := values["amount"].(*big.Int); ok {
 			event.AmountWei = amount.String()
@@ -231,8 +340,11 @@ func (s *Snapshot) History(ctx context.Context, id *big.Int) ([]Event, error) {
 }
 
 func (s *Snapshot) scanCampaignEvents(ctx context.Context, topics [][]common.Hash, visit func(*big.Int, types.Log) error) error {
-	for first := s.Deployment.BlockNumber; first <= s.head.Uint64(); {
-		last := min(first+999, s.head.Uint64())
+	return s.scanRange(ctx, s.Deployment.BlockNumber, s.head.Uint64(), topics, visit)
+}
+func (s *Snapshot) scanRange(ctx context.Context, first, end uint64, topics [][]common.Hash, visit func(*big.Int, types.Log) error) error {
+	for first <= end {
+		last := min(first+999, end)
 		logs, err := s.client.FilterLogs(ctx, ethereum.FilterQuery{
 			FromBlock: new(big.Int).SetUint64(first), ToBlock: new(big.Int).SetUint64(last),
 			Addresses: []common.Address{s.Deployment.Address}, Topics: topics,
@@ -397,4 +509,37 @@ func (s *Snapshot) Milestones(ctx context.Context, id *big.Int) ([]Milestone, er
 		result[i] = m
 	}
 	return result, nil
+}
+
+type FundingClosure struct {
+	FundingClosedAt *big.Int
+	Reason          uint8
+	FinalRaised     *big.Int
+}
+
+func (s *Snapshot) FundingClosure(ctx context.Context, id *big.Int) (*FundingClosure, error) {
+	if !s.EarlySettlement {
+		return nil, nil
+	}
+	var c FundingClosure
+	err := s.read(ctx, &c, "fundingClosures", id)
+	return &c, err
+}
+
+// One confirmation includes the mined head. Public deployments wait for two by default.
+func (s *Snapshot) Confirm(ctx context.Context, confirmations uint64) error {
+	if confirmations < 1 {
+		return errors.New("confirmations must be positive")
+	}
+	head := s.head.Uint64()
+	if head+1 < confirmations {
+		return errors.New("waiting for confirmations")
+	}
+	header, err := s.client.HeaderByNumber(ctx, new(big.Int).SetUint64(head-confirmations+1))
+	if err != nil {
+		return err
+	}
+	s.head = header.Number
+	s.BlockTime = header.Time
+	return nil
 }

@@ -42,31 +42,36 @@ type milestoneCard struct {
 }
 
 type card struct {
-	Origin           *uint8          `json:"origin,omitempty"`
-	SilverWei        string          `json:"silverWei,omitempty"`
-	GoldWei          string          `json:"goldWei,omitempty"`
-	ReleasedWei      string          `json:"releasedWei,omitempty"`
-	RemainingWei     string          `json:"remainingWei,omitempty"`
-	Milestones       []milestoneCard `json:"milestones,omitempty"`
-	MetadataError    string          `json:"metadataError,omitempty"`
-	Supporter        *supporterCard  `json:"supporter,omitempty"`
-	YesCount         *int64          `json:"yesCount,omitempty"`
-	Settlement       *settlementCard `json:"settlement,omitempty"`
-	ID               string          `json:"id"`
-	Author           common.Address  `json:"author"`
-	GoalWei          string          `json:"goalWei"`
-	RaisedWei        string          `json:"raisedWei"`
-	Deadline         string          `json:"deadline"`
-	MetadataHash     string          `json:"metadataHash"`
-	Metadata         json.RawMessage `json:"metadata,omitempty"`
-	ContributionWei  string          `json:"contributionWei,omitempty"`
-	RefundedWei      string          `json:"refundedWei,omitempty"`
-	RefundTx         string          `json:"refundTx,omitempty"`
-	WithdrawnWei     string          `json:"withdrawnWei,omitempty"`
-	FutureWei        string          `json:"futureWei,omitempty"`
-	RefundPoolWei    string          `json:"refundPoolWei,omitempty"`
-	TotalRefundedWei string          `json:"totalRefundedWei,omitempty"`
-	History          []chain.Event   `json:"history,omitempty"`
+	Deployment       chain.Deployment `json:"deployment"`
+	EarlySettlement  bool             `json:"earlySettlement"`
+	FundingClosedAt  string           `json:"fundingClosedAt,omitempty"`
+	CloseReason      uint8            `json:"closeReason"`
+	FinalRaisedWei   string           `json:"finalRaisedWei,omitempty"`
+	Origin           *uint8           `json:"origin,omitempty"`
+	SilverWei        string           `json:"silverWei,omitempty"`
+	GoldWei          string           `json:"goldWei,omitempty"`
+	ReleasedWei      string           `json:"releasedWei,omitempty"`
+	RemainingWei     string           `json:"remainingWei,omitempty"`
+	Milestones       []milestoneCard  `json:"milestones,omitempty"`
+	MetadataError    string           `json:"metadataError,omitempty"`
+	Supporter        *supporterCard   `json:"supporter,omitempty"`
+	YesCount         *int64           `json:"yesCount,omitempty"`
+	Settlement       *settlementCard  `json:"settlement,omitempty"`
+	ID               string           `json:"id"`
+	Author           common.Address   `json:"author"`
+	GoalWei          string           `json:"goalWei"`
+	RaisedWei        string           `json:"raisedWei"`
+	Deadline         string           `json:"deadline"`
+	MetadataHash     string           `json:"metadataHash"`
+	Metadata         json.RawMessage  `json:"metadata,omitempty"`
+	ContributionWei  string           `json:"contributionWei,omitempty"`
+	RefundedWei      string           `json:"refundedWei,omitempty"`
+	RefundTx         string           `json:"refundTx,omitempty"`
+	WithdrawnWei     string           `json:"withdrawnWei,omitempty"`
+	FutureWei        string           `json:"futureWei,omitempty"`
+	RefundPoolWei    string           `json:"refundPoolWei,omitempty"`
+	TotalRefundedWei string           `json:"totalRefundedWei,omitempty"`
+	History          []chain.Event    `json:"history,omitempty"`
 }
 
 type supporterCard struct {
@@ -84,8 +89,17 @@ func campaignCard(ctx context.Context, db *store.Store, s *chain.Snapshot, id *b
 	if err != nil {
 		return card{}, err
 	}
-	result := card{ID: id.String(), Author: c.Author, GoalWei: c.Goal.String(), RaisedWei: c.Raised.String(),
+	result := card{Deployment: s.Deployment, EarlySettlement: s.EarlySettlement, ID: id.String(), Author: c.Author, GoalWei: c.Goal.String(), RaisedWei: c.Raised.String(),
 		Deadline: strconv.FormatUint(c.Deadline, 10), MetadataHash: common.Hash(c.MetadataHash).Hex()}
+	closure, err := s.FundingClosure(ctx, id)
+	if err != nil {
+		return card{}, err
+	}
+	if closure != nil {
+		result.FundingClosedAt = closure.FundingClosedAt.String()
+		result.CloseReason = closure.Reason
+		result.FinalRaisedWei = closure.FinalRaised.String()
+	}
 	body, err := db.Read(ctx, "metadata", result.MetadataHash)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return card{}, err
@@ -177,6 +191,11 @@ func campaignCard(ctx context.Context, db *store.Store, s *chain.Snapshot, id *b
 				return card{}, err
 			}
 			for _, event := range result.History {
+				if closure == nil && event.Name == "Finalized" {
+					result.FundingClosedAt = strconv.FormatUint(event.Time, 10)
+					result.CloseReason = 1
+					result.FinalRaisedWei = c.Raised.String()
+				}
 				if event.Name == "Refunded" && strings.EqualFold(event.Account, backer) {
 					result.RefundedWei, result.RefundTx = event.AmountWei, event.Transaction
 				}
@@ -264,10 +283,14 @@ func addCampaignRoutes(mux *http.ServeMux, db *store.Store, source chain.Source,
 				return
 			}
 			r.SetPathValue("viewer", viewer)
-			s, err := source.Open(ctx)
+			selected := r.URL.Query().Get("deployment")
+			if selected == "" && pattern == "GET /api/creation-deployment" {
+				selected = source.CreationKey
+			}
+			s, err := source.Select(ctx, selected)
 			if err == nil {
 				defer s.Close()
-				if private && session.ChainID != s.Deployment.ChainID {
+				if private && strings.Contains(pattern, "/campaigns/") && session.ChainID != s.Deployment.ChainID {
 					fail(w, 401, "Сеть проекта изменилась. Повторите вход.")
 					return
 				}
@@ -301,6 +324,7 @@ func addCampaignRoutes(mux *http.ServeMux, db *store.Store, source chain.Source,
 		}
 		return draftSignals(ctx, db, s.Deployment, body.DraftHash, body)
 	})
+	handle("GET /api/creation-deployment", func(_ context.Context, _ *http.Request, s *chain.Snapshot) (any, error) { return s.Deployment, nil })
 	handle("GET /api/deployment", func(_ context.Context, _ *http.Request, s *chain.Snapshot) (any, error) { return s.Deployment, nil })
 	detail := func(ctx context.Context, r *http.Request, s *chain.Snapshot) (any, error) {
 		id, ok := new(big.Int).SetString(r.PathValue("id"), 10)
@@ -324,11 +348,63 @@ func addCampaignRoutes(mux *http.ServeMux, db *store.Store, source chain.Source,
 		}
 		return cards, nil
 	}
-	handle("GET /api/campaigns", list)
+	handle("GET /api/campaigns", func(ctx context.Context, r *http.Request, s *chain.Snapshot) (any, error) {
+		rows, err := list(ctx, r, s)
+		if err != nil {
+			return nil, err
+		}
+		if r.URL.Query().Get("deployment") != "" {
+			return rows, nil
+		}
+		cards := rows.([]card)
+		sources, err := source.Sources()
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range sources[1:] {
+			other, err := item.Open(ctx)
+			if err != nil {
+				return nil, err
+			}
+			rows, err := list(ctx, r, other)
+			other.Close()
+			if err != nil {
+				return nil, err
+			}
+			cards = append(cards, rows.([]card)...)
+		}
+		return cards, nil
+	})
 	handle("GET /api/campaigns/{id}", detail)
 	handle("GET /api/me/campaigns/{id}", detail)
 	handle("GET /api/me/dashboard", func(ctx context.Context, r *http.Request, s *chain.Snapshot) (any, error) {
-		return accountDashboard(ctx, db, s, r.PathValue("viewer"))
+		result, err := accountDashboard(ctx, db, s, r.PathValue("viewer"))
+		if err != nil {
+			return nil, err
+		}
+		sources, err := source.Sources()
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range sources {
+			other, err := item.Open(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if other.Deployment.Key() == s.Deployment.Key() {
+				other.Close()
+				continue
+			}
+			rows, err := accountDashboard(ctx, db, other, r.PathValue("viewer"))
+			other.Close()
+			if err != nil {
+				return nil, err
+			}
+			result.Projects = append(result.Projects, rows.Projects...)
+			result.Supported = append(result.Supported, rows.Supported...)
+			result.Invitations = append(result.Invitations, rows.Invitations...)
+		}
+		return result, nil
 	})
 	handle("GET /api/me/support", func(ctx context.Context, r *http.Request, s *chain.Snapshot) (any, error) {
 		result, err := accountDashboard(ctx, db, s, r.PathValue("viewer"))

@@ -25,9 +25,10 @@ import (
 const sessionCookie = "greenlit_session"
 
 type authAPI struct {
-	db      *store.Store
-	origin  *url.URL
-	chainID func(context.Context) (uint64, error)
+	db           *store.Store
+	origin       *url.URL
+	chainID      func(context.Context) (uint64, error)
+	chainAllowed func(context.Context, uint64) (bool, error)
 }
 
 func ParseOrigin(raw string) (*url.URL, error) {
@@ -139,12 +140,8 @@ func (a authAPI) nonce(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "Неверный Ethereum-адрес.")
 		return
 	}
-	id, ok := a.currentChain(w, r)
-	if !ok {
-		return
-	}
-	if id != input.ChainID {
-		fail(w, 400, fmt.Sprintf("Выберите в кошельке сеть с chain ID %d.", id))
+	id := input.ChainID
+	if !a.checkChain(w, r, id, 400) {
 		return
 	}
 	now := time.Now()
@@ -166,12 +163,8 @@ func (a authAPI) verify(w http.ResponseWriter, r *http.Request) {
 		authError(w, err)
 		return
 	}
-	id, ok := a.currentChain(w, r)
-	if !ok {
-		return
-	}
-	if id != c.ChainID {
-		fail(w, 401, "Сеть проекта изменилась. Повторите вход.")
+	id := c.ChainID
+	if !a.checkChain(w, r, id, 401) {
 		return
 	}
 	sig, err := hexutil.Decode(input.Signature)
@@ -194,4 +187,29 @@ func (a authAPI) verify(w http.ResponseWriter, r *http.Request) {
 	}
 	a.cookie(w, token, int(lifetime.Seconds()))
 	reply(w, 200, session)
+}
+
+func (a authAPI) checkChain(w http.ResponseWriter, r *http.Request, id uint64, status int) bool {
+	if a.chainAllowed == nil {
+		current, ok := a.currentChain(w, r)
+		if !ok {
+			return false
+		}
+		if current == id {
+			return true
+		}
+	} else {
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+		ok, err := a.chainAllowed(ctx, id)
+		if err != nil {
+			fail(w, 503, "Сеть проекта недоступна. Повторите вход позже.")
+			return false
+		}
+		if ok {
+			return true
+		}
+	}
+	fail(w, status, "Выберите поддерживаемую сеть проекта. Повторите вход.")
+	return false
 }

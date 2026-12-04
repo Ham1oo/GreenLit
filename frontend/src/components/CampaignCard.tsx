@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Finances, History, Milestones, SettlementPanel, SettlementRules, useCampaignTime, type SettlementAction } from "./SettlementPanel";
 import { AuthorMedia, CampaignMeta, Cover, CopyButton, Deadline, Progress, WalletAddress } from "./CampaignTile";
 import { canClaimPass, timeLeft } from "../lib/funding";
+import {campaignURL} from "../lib/api";
 import type { Campaign } from "../lib/api";
 
 export function CampaignCard({ film, address, disabled, referrer, passAddress, onYes, onSupport, onSettle, onLogin, disabledReason, chainId }: {
@@ -18,7 +19,7 @@ export function CampaignCard({ film, address, disabled, referrer, passAddress, o
   const closed = end <= now || !!film.settlement?.status;
   const p = film.supporter, m = film.metadata;
   const invitedBy = p?.number === "0" && referrer ? referrer : undefined;
-  const url = new URL("?campaign=" + film.id, location.href);
+  const url = new URL(campaignURL(film), location.href);
   if (address && !closed) url.searchParams.set("ref", address);
   return <article className="detail">
     <div className="project-hero">
@@ -28,7 +29,7 @@ export function CampaignCard({ film, address, disabled, referrer, passAddress, o
         <h1>{m?.title ?? "Кампания № " + film.id}</h1>
         {!m && <p role="alert">{film.metadataError ?? "Описание этого проекта отсутствует или принадлежит другому автору."}</p>}
         <Progress film={film}/>
-        <p className="deadline">{closed ? "Срок сбора" : "До конца сбора · " + timeLeft(end - now)}<br/>
+        <p className="deadline">{closed ? "Плановый срок сбора" : "До конца сбора · " + timeLeft(end - now)}<br/>
           <Deadline seconds={film.deadline} withTime/></p>
         {!closed && (own ? <p>Вы автор кампании.</p> : onLogin ?
           <button onClick={onLogin}>Войти, чтобы поддержать</button> : <form className="support" onSubmit={e => {

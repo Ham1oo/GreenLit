@@ -1,0 +1,12 @@
+{
+  "testedAt": "2026-12-04T16:20:32.771964+00:00",
+  "checks": [
+    "Only QA Hardhat process paused and resumed; chain not restarted",
+    "Both deployment indexers reported context deadline exceeded",
+    "recovery.mjs verify passed after RPC recovery, with stable IDs and read state"
+  ],
+  "logEvidence": [
+    "2026/12/04 16:15:14 notification indexer /deployments/local.json: context deadline exceeded",
+    "2026/12/04 16:15:56 notification indexer /deployments/early-v2.json: context deadline exceeded"
+  ]
+}

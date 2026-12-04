@@ -17,6 +17,8 @@ services:
     environment:
       RPC_URL: ${RPC_URL:-http://hardhat:8545}
       DEPLOYMENT_PATH: /app/${DEPLOYMENT_PATH:-deployments/local.json}
+      DEPLOYMENT_REGISTRY_PATH: ${DEPLOYMENT_REGISTRY_PATH:-}
+      CREATION_DEPLOYMENT_KEY: ${CREATION_DEPLOYMENT_KEY:-}
       APP_ORIGIN: ${APP_ORIGIN:-http://127.0.0.1:5173}
       DB_PATH: ${DB_PATH:-/data/greenlit.sqlite}
     volumes:

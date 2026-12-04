@@ -4,7 +4,7 @@ import type { Campaign } from "../lib/api";
 import { timeLeft } from "../lib/funding";
 
 export type SettlementAction =
-  | { name: "finalize" | "refund" | "withdrawStake" | "withdrawReleased" | "cancelIfStalled" | "claimPass" }
+  | { name: "finalizeEarly" | "finalize" | "refund" | "withdrawStake" | "withdrawReleased" | "cancelIfStalled" | "claimPass" }
   | { name: "submitProof"; milestone: number; uri: string; file: File }
   | { name: "releaseMilestone"; milestone: number }
   | { name: "dispute"; milestone: number; reason: number };
@@ -41,7 +41,7 @@ export function nextStep(film: Campaign, now: number, author: boolean) {
   if (film.refundedWei !== undefined) return "Возврат получен: " + eth(film.refundedWei) + ". Повторный запрос запрещён.";
   if (s.status === 0) return now >= Number(film.deadline)
     ? "Любой адрес может завершить сбор транзакцией. Таймер не исполняет контракт автоматически."
-    : "Сбор продолжается до " + date(film.deadline) + ". После дедлайна любой адрес завершает его транзакцией.";
+    : (author && film.earlySettlement && BigInt(film.raisedWei)>=BigInt(film.goalWei) ? "Автор может завершить успешный сбор досрочно. " : "") + "Сбор продолжается до " + date(film.deadline) + ". После дедлайна любой адрес завершает его транзакцией.";
   if (s.status === 1) {
     if (s.windowEnd === "0") return now >= Number(s.proofDue) ? "Срок материала истёк. Любой адрес может отменить кампанию транзакцией." :
       (author ? "Автор: представить результат этапа строго до " : "Ожидаем результат автора строго до ") + date(s.proofDue) + ".";
@@ -75,6 +75,8 @@ export function SettlementPanel({ film, now, own, address, disabledReason, onAct
 }) {
   const state = film.settlement;
   const disabled = !!disabledReason;
+  const [confirmEarly,setConfirmEarly]=useState(false);
+  const missing=BigInt(film.goalWei)>BigInt(film.raisedWei)?BigInt(film.goalWei)-BigInt(film.raisedWei):0n;
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
@@ -88,7 +90,20 @@ export function SettlementPanel({ film, now, own, address, disabledReason, onAct
     <strong>{campaignStatus(film, now)}</strong><p>{nextStep(film, now, own)}</p>
     {disabledReason && <p className="meta" role="status">{disabledReason}</p>}
     {!state && <p role="alert">Раздел выплат недоступен: API не вернул settlement-данные. Проверьте ABI и адрес текущего деплоя. Обновите данные; старые кампании требуют совместимой версии интерфейса.</p>}
+    <p>Плановый срок сбора: {date(film.deadline)}.</p>
+    {film.fundingClosedAt && film.fundingClosedAt !== "0" && <p>Фактически завершён: {date(film.fundingClosedAt)} · {film.closeReason===2?"досрочно автором":"по сроку"}. Базовая дата первого материала: {date(film.closeReason===2?film.fundingClosedAt:film.deadline)}.</p>}
+    {!film.earlySettlement && <p>Эта версия контракта не поддерживает досрочное завершение.</p>}
     {state && <>
+      {state.status === 0 && film.earlySettlement && now < Number(film.deadline) && <>
+        {own ? missing > 0n ? <p>Досрочное завершение недоступно: до цели не хватает {eth(missing.toString())}. Сбор продолжается.</p> : <>
+          <button disabled={disabled} onClick={()=>setConfirmEarly(true)}>Завершить сбор досрочно</button>
+          {confirmEarly && <div className="review" role="group" aria-label="Подтверждение досрочного завершения">
+            <p>Итоговый сбор сейчас: {eth(film.raisedWei)}. После подтверждения новые взносы запрещены. Первый материал нужно представить строго до времени блока завершения + 1 сутки. Фактическое время появится после квитанции. Взнос, включённый раньше закрытия, увеличит итоговую сумму. Демо-окно возражений остаётся 2 минуты.</p>
+            <button disabled={disabled} onClick={()=>{setConfirmEarly(false);onAction({name:"finalizeEarly"});}}>Подтвердить досрочное завершение</button>
+            <button className="secondary" onClick={()=>setConfirmEarly(false)}>Отмена</button>
+          </div>}
+        </> : <p>Успешный сбор до планового срока может завершить только автор. Достижение цели само по себе сбор не закрывает.</p>}
+      </>}
       {state.status === 0 && now >= Number(film.deadline) && <button disabled={disabled} onClick={() => onAction({name:"finalize"})}>Завершить сбор</button>}
       {state.status === 1 && <p>Текущий этап {state.milestone + 1} · {film.metadata?.milestones[state.milestone] ?? "Материал проекта"}</p>}
       {state.status === 1 && state.windowEnd === "0" && <>
@@ -131,8 +146,8 @@ export function SettlementPanel({ film, now, own, address, disabledReason, onAct
 export function SettlementRules() {
   return <details className="rules" id="settlement-rules" open><summary>Правила выплат и контроля</summary>
       <ul>
-        <li>Цель не завершает сбор досрочно. После дедлайна любой адрес завершает сбор транзакцией; автоматического исполнения по таймеру нет.</li>
-        <li>При успехе первый материал — строго до дедлайна сбора + 1 сутки. Поздняя финализация не продлевает срок. Следующий материал — строго до истечения суток после принятия предыдущего этапа. При просрочке любой адрес может отменить кампанию транзакцией.</li>
+        <li>Цель сама по себе не завершает сбор. В версии 2 только автор может досрочно завершить успешный сбор отдельной транзакцией. После дедлайна любой адрес завершает сбор транзакцией; автоматического исполнения по таймеру нет.</li>
+        <li>При досрочном завершении первый материал — строго до фактического закрытия + 1 сутки; при обычном — строго до дедлайна сбора + 1 сутки. Поздняя финализация не продлевает срок. Следующий материал — строго до истечения суток после принятия предыдущего этапа. При просрочке любой адрес может отменить кампанию транзакцией.</li>
         <li>Материал открывает демонстрационный срок возражений 2 минуты. Одно возражение на адрес на этап с весом всех его взносов. Строго больше 30% фактического сбора отменяет кампанию; ровно 30% не отменяет.</li>
         <li>После окна без отмены любой адрес принимает этап транзакцией. Голосование большинством и ручное одобрение администратором не требуются. Принятие начисляет транш; автор отдельно выводит его на адрес создателя.</li>
         <li>Доли считаются от всего фактического сбора, включая превышение цели. Промежуточные транши округляются вниз в wei, последний получает остаток.</li>
@@ -158,7 +173,7 @@ export function Milestones({film, now}: {film: Campaign; now: number}) {
       const proof = film.history?.find(e => e.name === "ProofSubmitted" && e.milestone === i);
       const release = film.history?.find(e => e.name === "MilestoneReleased" && e.milestone === i);
       const previous = film.history?.find(e => e.name === "MilestoneReleased" && e.milestone === i - 1);
-      const due = i === 0 ? Number(film.deadline) + 86400 : previous ? previous.time + 86400 : undefined;
+      const due = i === 0 ? Number(film.closeReason===2 ? film.fundingClosedAt : film.deadline) + 86400 : previous ? previous.time + 86400 : undefined;
       const status = accepted ? "Этап принят, транш начислен" : active ? stage.uri ?
         now >= Number(state.windowEnd) ? "Доступен к принятию" : "Материал представлен, идут возражения" :
         now >= Number(state.proofDue) ? "Материал просрочен" : "Ожидает материал автора" :
@@ -190,14 +205,15 @@ export function Finances({film}: {film: Campaign}) {
   </section>;
 }
 
-const eventNames: Record<string, string> = {Finalized: "Сбор завершён", ProofSubmitted: "Результат представлен", Disputed: "Возражение учтено", MilestoneReleased: "Этап принят, транш начислен", Cancelled: "Кампания отменена", Refunded: "Возврат получен", StakeWithdrawn: "Залог возвращён автору", ReleasedWithdrawn: "Начисленное выведено автором"};
+const eventNames: Record<string, string> = {CampaignCreated:"Кампания создана",Contributed:"Взнос подтверждён",FundingClosed:"Время закрытия зафиксировано",Finalized: "Сбор завершён", ProofSubmitted: "Результат представлен", Disputed: "Возражение учтено", MilestoneReleased: "Этап принят, транш начислен", Cancelled: "Кампания отменена", Refunded: "Возврат получен", StakeWithdrawn: "Залог возвращён автору", ReleasedWithdrawn: "Начисленное выведено автором"};
 export function History({film, chainId}: {film: Campaign; chainId?: number}) {
   return <section><h2>Подтверждённые операции</h2><p className="meta">История из событий текущего контракта. Подтверждение транзакции в кошельке и принятие результата этапа — отдельные действия.</p>
     {film.history?.length ? <ol className="event-history">{film.history.map((e, i) => <li key={e.transaction + i}>
       <b>{eventNames[e.name] ?? e.name}</b> · {date(e.time)}
       {e.milestone !== undefined && <span> · этап {e.milestone + 1}</span>}
       {e.amountWei !== undefined && <span> · {eth(e.amountWei)}</span>}
-      {e.reason !== undefined && <span> · {["Материал не сдан", "Несоответствие метки", "Другое"][e.reason]}</span>}
+      {e.reason !== undefined && e.name==="Disputed" && <span> · {["Материал не сдан", "Несоответствие метки", "Другое"][e.reason]}</span>}
+      {e.name==="FundingClosed" && <span> · {e.reason===2?"досрочно автором":"по сроку"}</span>}
       {e.account && <div>Адрес · <code>{e.account}</code></div>}
       <div>{chainId === 11155111 ? <a href={"https://sepolia.etherscan.io/tx/" + e.transaction} target="_blank" rel="noreferrer">{e.transaction}</a> : <code>{e.transaction}</code>}</div>
     </li>)}</ol> : <p>{film.settlement ? "Подтверждённых операций по этапам, выводам и возвратам пока нет." : "История недоступна."}</p>}

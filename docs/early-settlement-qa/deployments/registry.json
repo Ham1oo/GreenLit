@@ -1,0 +1,6 @@
+[
+  {
+    "Path": "early-v2.json",
+    "RPC": "http://hardhat:8545"
+  }
+]

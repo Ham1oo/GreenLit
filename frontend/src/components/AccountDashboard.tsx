@@ -1,3 +1,4 @@
+import {campaignURL} from "../lib/api";
 import { formatEther } from "ethers";
 import type { Campaign, Dashboard } from "../lib/api";
 import { canClaimPass } from "../lib/funding";
@@ -21,7 +22,7 @@ export function AccountDashboard({data}: {data: Dashboard}) {
   const now = useCampaignTime(state?.clockTime ?? state?.blockTime);
   return <div className="dashboard">
     <section aria-labelledby="projects"><h2 id="projects">Мои проекты</h2>
-      {projects.length ? <div className="feed">{projects.map(film => <CampaignTile key={film.id} film={film} now={now}>
+      {projects.length ? <div className="feed">{projects.map(film => <CampaignTile key={campaignURL(film)} film={film} now={now}>
         <CampaignStage film={film} now={now} author/>
         {film.settlement && BigInt(film.settlement.withdrawableWei) > 0n && <p>Вывести начисленное · {formatEther(film.settlement.withdrawableWei)} ETH</p>}
         {film.settlement && [2, 4].includes(film.settlement.status) && BigInt(film.settlement.stakeWei) > 0n &&
@@ -31,7 +32,7 @@ export function AccountDashboard({data}: {data: Dashboard}) {
     </section>
     <section aria-labelledby="supported"><h2 id="supported">Я поддержал</h2>
       <p className="meta">Здесь учитываются подтверждённые взносы в ETH. Say YES — бесплатный голос за проект.</p>
-      {supported.length ? <div className="feed">{supported.map(film => <CampaignTile key={film.id} film={film} now={now}>
+      {supported.length ? <div className="feed">{supported.map(film => <CampaignTile key={campaignURL(film)} film={film} now={now}>
         <p><b>Мой вклад · {formatEther(film.contributionWei!)} ETH</b></p>
         <CampaignStage film={film} now={now}/>
         {film.supporter && <p>Участник № {film.supporter.number} · {["", "Bronze", "Silver", "Gold"][film.supporter.tier]}</p>}
@@ -43,7 +44,7 @@ export function AccountDashboard({data}: {data: Dashboard}) {
       </CampaignTile>)}</div> : <p className="empty">У вас пока нет подтверждённых взносов. <a href="/">Открыть каталог</a></p>}
     </section>
     <section aria-labelledby="invitations"><h2 id="invitations">Приглашения Ambassador</h2>
-      {invitations.length ? <div className="feed">{invitations.map(film => <CampaignTile key={film.id} film={film} now={now}>
+      {invitations.length ? <div className="feed">{invitations.map(film => <CampaignTile key={campaignURL(film)} film={film} now={now}>
         <p>Вкладчиков по вашей ссылке · {film.supporter?.invitations}</p>
         <span className="tile-link">К проверке, возражению и возврату →</span>
       </CampaignTile>)}</div> : <p className="empty">Пока никто не внёс первый взнос по вашей ссылке.</p>}

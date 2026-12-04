@@ -1,0 +1,44 @@
+name: greenlit-early-qa
+services:
+  hardhat:
+    build: ../../contracts
+    environment:
+      LOCAL_RPC_URL: http://hardhat:8545
+      DEPLOYMENTS_DIR: /deployments
+    volumes:
+      - ${QA_DEPLOYMENTS_DIR:-./deployments}:/deployments
+    ports:
+      - '127.0.0.1:28545:8545'
+  api:
+    build: ../../backend
+    environment:
+      RPC_URL: http://hardhat:8545
+      DEPLOYMENT_PATH: /deployments/local.json
+      DEPLOYMENT_REGISTRY_PATH: /deployments/registry.json
+      CREATION_DEPLOYMENT_KEY: ${QA_CREATION_DEPLOYMENT_KEY:-}
+      APP_ORIGIN: http://127.0.0.1:25173
+      DB_PATH: /data/greenlit.sqlite
+    volumes:
+      - ${QA_DEPLOYMENTS_DIR:-./deployments}:/deployments:ro
+      - api-data:/data
+    ports:
+      - '127.0.0.1:28080:8080'
+  frontend:
+    build: ../../frontend
+    environment:
+      API_PROXY_URL: http://api:8080
+    ports:
+      - '127.0.0.1:25173:5173'
+  browser:
+    image: greenlit-early-qa-frontend
+    network_mode: host
+    environment:
+      AWS_EXECUTION_ENV: AWS_Lambda_nodejs24.x
+    entrypoint: node
+    working_dir: /qa
+    volumes:
+      - .:/qa
+      - .:/evidence
+      - ${QA_DEPLOYMENTS_DIR:-./deployments}:/qa/deployments:ro
+volumes:
+  api-data:

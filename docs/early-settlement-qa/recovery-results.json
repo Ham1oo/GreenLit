@@ -1,0 +1,12 @@
+{
+  "testedAt": "2026-12-04T16:21:20.508Z",
+  "campaignId": "17",
+  "checks": [
+    "API stopped while contributions, early closure and proof confirmed",
+    "Restart resumes durable deployment cursor; offline contributor receives goal/closure/proof",
+    "Expired current window replaces obsolete soon reminders",
+    "Read state survives process restart",
+    "Repeated worker replay produces no duplicate IDs",
+    "Timer alone did not credit any wei"
+  ]
+}

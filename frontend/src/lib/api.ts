@@ -28,6 +28,7 @@ export async function readDraft(hash: string, signal?: AbortSignal): Promise<Met
 }
 
 export type Deployment = {
+ earlySettlement: boolean;
   chainId: number;
   address: string;
   abi: InterfaceAbi;
@@ -43,7 +44,10 @@ export type Settlement = {
 };
 export type ChainEvent = { name: string; transaction: string; block: number; time: number; milestone?: number;
   account?: string; amountWei?: string; windowEnd?: string; reason?: number };
+export function deploymentKey(d: Deployment) { return `${d.chainId}-${d.address.toLowerCase()}-${d.blockHash.toLowerCase()}`; }
+export function campaignURL(film: Campaign) { return `?campaign=${film.id}` + (film.deployment ? "&deployment=" + encodeURIComponent(deploymentKey(film.deployment)) : ""); }
 export type Campaign = {
+ deployment?: Deployment; earlySettlement?: boolean; fundingClosedAt?: string; closeReason?: number; finalRaisedWei?: string;
   origin?: number; silverWei?: string; goldWei?: string; releasedWei?: string; remainingWei?: string;
   metadataError?: string; milestones?: { share: number; uri?: string; fileHash?: string; disputedWeightWei?: string }[];
   withdrawnWei?: string; futureWei?: string; refundPoolWei?: string; totalRefundedWei?: string;

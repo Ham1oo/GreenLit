@@ -1,0 +1,7 @@
+{
+  "checks": [
+    "Default creation v1, historical default v1 and both campaign #1 links preserved",
+    "Default creation v2, historical default v1 and both campaign #1 links preserved"
+  ],
+  "testedAt": "2026-12-04T16:22:26.191Z"
+}

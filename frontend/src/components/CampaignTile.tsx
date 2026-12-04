@@ -1,3 +1,4 @@
+import {campaignURL} from "../lib/api";
 import { formatEther } from "ethers";
 import { useState, type ReactNode } from "react";
 import type { Campaign, Metadata } from "../lib/api";
@@ -53,9 +54,9 @@ export function CampaignTile({film, now, featured = false, children}: {
   film: Campaign; now: number; featured?: boolean; children?: ReactNode;
 }) {
   const end = Number(film.deadline);
-  const timing = campaignStatus(film, now) + (end > now ? " · " + timeLeft(end - now) : "");
+  const timing = campaignStatus(film, now) + (end > now && !film.settlement?.status ? " · " + timeLeft(end - now) : "");
   const Heading = children ? "h3" : "h2";
-  return <article className={featured ? "tile featured" : "tile"}><a href={"?campaign=" + film.id + (children ? "#settlement" : "")}>
+  return <article className={featured ? "tile featured" : "tile"}><a href={campaignURL(film) + (children ? "#settlement" : "")}>
     <Cover src={film.metadata?.coverUrl}/>
     <div className="card-body">
       <CampaignMeta film={film}/>

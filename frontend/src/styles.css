@@ -165,3 +165,15 @@ summary { cursor: pointer; font-weight: 650; }
 .event-history { padding-left: 1.3rem; }
 .event-history li { margin-block: 1rem; }
 .settlement code, .event-history code { font-size: .8rem; }
+.notifications { color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: .8rem; width: min(48rem, calc(100vw - 2rem)); max-height: 85dvh; padding: 1rem; overflow-wrap: anywhere; }
+.notifications::backdrop { background: #000a; }
+.notifications h2 { font-size: 1.8rem; }
+.notifications .title-row { align-items: center; }
+.notifications input[type=checkbox] { width: auto; display: inline-block; }
+.notice-list { list-style: none; padding: 0; }
+.notice-list li { margin-block: 1rem; padding: 1rem; border: 1px solid var(--line); border-radius: .5rem; }
+.notice-list li.unread { border-left: 3px solid var(--green); }
+.notice-list h3, .notice-list p { margin-block: .5rem; }
+.notification-button { font-size: .8rem; padding: .5rem; }
+
+.notifications .title-row { position: sticky; top: -1rem; z-index: 1; background: var(--panel); padding-block: .5rem; }

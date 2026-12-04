@@ -1,6 +1,6 @@
 import { BrowserProvider, Contract, getAddress, isError, type Eip1193Provider } from "ethers";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError, type Deployment } from "./api";
+import { api, ApiError, deploymentKey, type Deployment } from "./api";
 
 type Injected = Eip1193Provider & {
   on(event: string, listener: () => void): void;
@@ -140,9 +140,9 @@ export function useWallet() {
   }
 
   async function checkedSigner(expected: Deployment) {
-    const dep = await api<Deployment>("deployment");
+    const dep = await api<Deployment>("deployment?deployment=" + encodeURIComponent(deploymentKey(expected)));
     if (!injected || !wallet.address) throw new Error("Подключите MetaMask.");
-    if (dep.chainId !== expected.chainId || dep.address !== expected.address || dep.blockHash !== expected.blockHash) {
+    if (dep.chainId !== expected.chainId || dep.address.toLowerCase() !== expected.address.toLowerCase() || dep.blockHash !== expected.blockHash) {
       throw new Error("Контракт обновился. Обновите ленту.");
     }
     const provider = new BrowserProvider(injected);

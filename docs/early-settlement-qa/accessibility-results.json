@@ -1,0 +1,12 @@
+{
+  "testedAt": "2026-12-04T16:13:17.460Z",
+  "checks": [
+    "Final built UI: 390/1440 without overflow",
+    "Enter opens dialog; Tab trapped with visible focus; Escape closes; sticky close header",
+    "Single read, read-all and settings executed through UI, zero wallet transactions",
+    "Read state and current rights remain separate",
+    "Old proof notice opens current accept action, does not transact",
+    "Account change clears prior notification feed immediately",
+    "QA default creation selects v2 while old links and deployment endpoint retain v1"
+  ]
+}

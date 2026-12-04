@@ -8,6 +8,7 @@ import {SupporterPass} from "./SupporterPass.sol";
 contract GreenLit is ReentrancyGuard {
     enum Origin { HumanMade, AIAssisted, AINative }
     enum Status { Active, Successful, Failed, Cancelled, Completed }
+    enum CloseReason { Open, Deadline, Early }
     enum DisputeReason { MissingMaterial, LabelMismatch, Other }
 
     uint256 private constant BPS = 10_000;
@@ -73,6 +74,15 @@ contract GreenLit is ReentrancyGuard {
     event Contributed(uint256 indexed id, address indexed backer, uint256 amount);
     event Referred(uint256 indexed id, address indexed referrer, address indexed backer);
     event PassClaimed(uint256 indexed id, address indexed backer, uint256 tokenId);
+    struct FundingClosure {
+        uint256 fundingClosedAt;
+        CloseReason reason;
+        uint256 finalRaised;
+    }
+    mapping(uint256 => FundingClosure) public fundingClosures;
+    function contractVersion() external pure returns (uint256) { return 2; }
+    event FundingClosed(uint256 indexed id, uint256 fundingClosedAt, CloseReason reason, uint256 finalRaised);
+
     event Finalized(uint256 indexed id, Status status);
     event ProofSubmitted(uint256 indexed id, uint8 indexed milestone, string uri, bytes32 fileHash, uint256 windowEnd);
     event Disputed(uint256 indexed id, uint8 indexed milestone, address indexed backer, DisputeReason reason, uint256 weight);
@@ -130,7 +140,7 @@ contract GreenLit is ReentrancyGuard {
     function _contribute(uint256 id, address referrer) private {
         Campaign storage c = campaigns[id];
         require(c.author != address(0), "Unknown campaign");
-        require(block.timestamp < c.deadline, "Funding closed");
+        require(block.timestamp < c.deadline && settlements[id].status == Status.Active, "Funding closed");
         require(msg.sender != c.author, "Author cannot contribute");
         require(msg.value > 0, "Contribution must be positive");
         if (contributions[id][msg.sender] == 0) {
@@ -159,6 +169,23 @@ contract GreenLit is ReentrancyGuard {
         } else {
             s.status = Status.Failed;
         }
+        fundingClosures[id] = FundingClosure(block.timestamp, CloseReason.Deadline, c.raised);
+        emit FundingClosed(id, block.timestamp, CloseReason.Deadline, c.raised);
+        emit Finalized(id, s.status);
+    }
+
+    function finalizeEarly(uint256 id) external {
+        Campaign storage c = campaigns[id];
+        Settlement storage s = settlements[id];
+        require(c.author != address(0), "Unknown campaign");
+        require(msg.sender == c.author, "Author only");
+        require(s.status == Status.Active, "Already finalized");
+        require(block.timestamp < c.deadline, "Use finalize after deadline");
+        require(c.raised >= c.goal, "Goal not reached");
+        s.status = Status.Successful;
+        s.proofDue = block.timestamp + PROOF_PERIOD;
+        fundingClosures[id] = FundingClosure(block.timestamp, CloseReason.Early, c.raised);
+        emit FundingClosed(id, block.timestamp, CloseReason.Early, c.raised);
         emit Finalized(id, s.status);
     }
 

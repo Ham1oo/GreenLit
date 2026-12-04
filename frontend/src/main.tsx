@@ -1,3 +1,5 @@
+import {Notifications} from "./components/Notifications";
+import {deploymentKey} from "./lib/api";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Contract, getAddress, isAddress, isError, keccak256, Interface, ZeroAddress, type ContractTransactionResponse } from "ethers";
@@ -85,18 +87,20 @@ function App() {
         if (!signal.aborted) setFeed({key, dep: data.deployment, films: [], dashboard: {...data, projects, supported, invitations}});
         return;
       }
-      const dep = await api<Deployment>("deployment", { signal });
+      const context = new URLSearchParams(location.search).get("deployment");
+      const query = context ? "?deployment=" + encodeURIComponent(context) : "";
+      const dep = await api<Deployment>((creating ? "creation-deployment" : "deployment") + query, { signal });
       const authenticated = wallet.signedIn && wallet.chainId === dep.chainId;
       const options = {signal, headers: authenticated ? {"X-GreenLit-Account": wallet.address} : undefined};
       const detailPath = (authenticated ? "me/" : "") + "campaigns/";
       let films = campaignId
-        ? [await api<Campaign>(detailPath + encodeURIComponent(campaignId), options)]
+        ? [await api<Campaign>(detailPath + encodeURIComponent(campaignId) + query, options)]
         : personal || creating ? [] : await api<Campaign[]>("campaigns", options);
       let draft: Metadata | undefined, draftCount: number | undefined;
       if (draftHash) {
         const published = films.find(film => film.metadataHash === draftHash && film.metadata);
         if (published) {
-          films = [await api<Campaign>(detailPath + published.id, options)];
+          films = [await api<Campaign>(detailPath + published.id + query, options)];
         } else {
           films = [];
           draft = await readDraft(draftHash, signal);
@@ -123,7 +127,7 @@ function App() {
     return () => { controller.abort(); clearInterval(timer); window.removeEventListener("focus", visible); document.removeEventListener("visibilitychange", visible); };
   }, [key, wallet.address, wallet.chainId, wallet.signedIn, wallet.forgetSession]);
 
-  const wrongNetwork = current && wallet.chainId !== 0 && wallet.chainId !== current.dep.chainId;
+  const wrongNetwork = !personal && current && wallet.chainId !== 0 && wallet.chainId !== current.dep.chainId;
   const disabledReason = busy ? "Ожидается транзакция или ответ кошелька. Повторное действие временно недоступно." :
     loadError ? "Данные не обновились: " + loadError + " Действия отключены до успешного обновления." :
     !current ? "Данные загружаются." : wrongNetwork ? `Выберите в кошельке сеть ${current.dep.chainId}.` :
@@ -178,7 +182,7 @@ function App() {
       const {goal, deadline, percentages, silver, gold} = draft;
       try { sessionStorage.setItem("funding:" + hash, JSON.stringify({ goal, deadline, percentages, silver, gold })); }
       catch { /* Funding terms can also be entered when publishing. */ }
-      location.assign("?draft=" + hash);
+      location.assign("?draft=" + hash + (current ? "&deployment=" + encodeURIComponent(deploymentKey(current.dep)) : ""));
     }, "Сохраняем черновик…");
   }
 
@@ -262,7 +266,7 @@ function App() {
   const title = personal ? "Личный кабинет" : creating ? "Создать проект" : detail
     ? preview?.title ?? films[0]?.metadata?.title ?? (draftHash ? "Черновик" : "Кампания") : "Кампании";
   useEffect(() => { document.title = title + " · GreenLit"; }, [title]);
-  const activity = status && statusOwner === identity && <p role="status" className="status">{status} {createdId && <a href={"?campaign=" + createdId}>Открыть кампанию</a>}</p>;
+  const activity = status && statusOwner === identity && <p role="status" className="status">{status} {createdId && <a href={"?campaign=" + createdId + "&deployment=" + encodeURIComponent(deploymentKey(current!.dep))}>Открыть кампанию</a>}</p>;
   return <>
     <a className="skip" href="#content">Перейти к содержимому</a>
     <header><div className="masthead">
@@ -272,6 +276,7 @@ function App() {
         <a aria-current={creating ? "page" : undefined} href="?view=create">Создать проект</a>
         <a aria-current={personal ? "page" : undefined} href="?view=support">Кабинет</a>
       </nav>
+      <Notifications key={[wallet.address,wallet.chainId,wallet.signedIn].join("/")} signedIn={wallet.signedIn} address={wallet.address} chainId={wallet.chainId} revision={revision} onLogin={wallet.connect}/>
       {wallet.address && <span className="account"><WalletAddress address={wallet.address}/></span>}
       <button className="login" onClick={wallet.signedIn ? wallet.logout : wallet.connect} disabled={wallet.connecting}>
         {wallet.connecting ? "Подождите…" : wallet.signedIn ? "Выйти" : "Войти"}
@@ -298,8 +303,8 @@ function App() {
       </>}
       {catalog && current && (films.length ?
         <section className="catalog" aria-label="Лента кампаний">
-          <CampaignTile key={films[0].id} film={films[0]} now={now} featured/>
-          {films.length > 1 && <div className="feed">{films.slice(1).map(film => <CampaignTile key={film.id} film={film} now={now}/>)}</div>}
+          <CampaignTile key={(films[0].deployment ? deploymentKey(films[0].deployment) : "") + films[0].id} film={films[0]} now={now} featured/>
+          {films.length > 1 && <div className="feed">{films.slice(1).map(film => <CampaignTile key={(film.deployment ? deploymentKey(film.deployment) : "") + film.id} film={film} now={now}/>)}</div>}
         </section> : <div className="empty empty-catalog">
           <h2>{filter ? "Нет проектов с выбранной меткой" : "Пока нет опубликованных кампаний"}</h2>
           {filter ? <button className="secondary" onClick={() => setFilter("")}>Сбросить фильтр</button> :

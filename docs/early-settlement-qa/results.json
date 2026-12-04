@@ -1,0 +1,24 @@
+{
+  "testedAt": "2026-12-04T16:07:23.186Z",
+  "deployment": {
+    "chainId": 31337,
+    "address": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
+    "blockHash": "0x0969ed660dad0297ad68d621aba800f508a7074247c91a0f7a8dd62bc3f9268a"
+  },
+  "checks": [
+    "PASS: v1/v2 campaign ID collision, original default URL remains v1, capability read v2, contextual catalogue links",
+    "PASS: offline backer history, permanent notifications, contextual links, exact early due date, reminder at half demo window; dialog Tab/Escape, 390/1440, two-device read persistence, foreign ID and Origin protection",
+    "PASS: real API/ABI, overfunded two-stage UI cycle, local hash verification, two credits/withdrawals, stake, retained proofs and reload",
+    "PASS: shortfall, aggregated repeated contribution, two refunds/stake; rejected wallet, send error, double click, confirmed zero-repeat UI and dashboard",
+    "PASS: 30% keeps campaign successful, repeated dispute rejected, >30% cancels; visible dispute weight and refund pool",
+    "PASS: API separates withdrawn/unwithdrawn first credit; cancellation pool is 0.062 ETH in both cases",
+    "PASS: late finalize does not extend first due date; next proof overdue, rounding/last claimant, allowed 0-wei refund and zero funding",
+    "PASS: 0-wei payment notice, early cancellation notice, real evm_revert removes orphan withdrawal notification and replays canonical history",
+    "PASS: material/objection suppress stale reminders; expired window is actionable but does not credit, read-all/settings do not alter chain rights",
+    "PASS: guest/author/backer/outsider/wrong-chain roles, foreign-author contract restrictions, stale account response discarded, focus refresh, non-overlapping polling, HTTP503/retry, Enter, no false Hardhat explorer links and mobile overflow",
+    "PASS: new version selected explicitly for UI creation, quick test dates, far-date confirmation and preview rights, confirmed campaign creation"
+  ],
+  "limitations": [
+    "Injected EIP-1193 test wallet; real MetaMask extension and public Sepolia were not tested."
+  ]
+}

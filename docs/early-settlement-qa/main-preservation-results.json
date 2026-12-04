@@ -1,0 +1,19 @@
+{
+  "testedAt": "2026-12-04T16:20:32.714886+00:00",
+  "mainDeploymentUnchanged": true,
+  "mainCampaignsUnchangedExceptWallClock": true,
+  "campaigns": [
+    {
+      "id": "2",
+      "deadline": "7956904920",
+      "raisedWei": "0",
+      "stakeWei": "1600000000000000000"
+    },
+    {
+      "id": "1",
+      "deadline": "7956867600",
+      "raisedWei": "50000000000000000000",
+      "stakeWei": "4000000000000000"
+    }
+  ]
+}

@@ -20,6 +20,8 @@ export function CreateCampaign({ disabled, onCreate, onSave, saved, funding }: {
   const [draftId] = useState(() => saved?.draftId ?? crypto.randomUUID());
   const [count, setCount] = useState(saved?.milestones.length ?? 1);
   const [mode, setMode] = useState<Origin>(saved?.disclosure.mode ?? "Human-Made");
+  const [deadline,setDeadline]=useState(funding?.deadline ?? "");
+  const [farConfirmed,setFarConfirmed]=useState(false);
   const [goal, setGoal] = useState(funding?.goal ?? "");
   const [preview, setPreview] = useState<Draft>();
   const [validation, setValidation] = useState("");
@@ -47,6 +49,7 @@ export function CreateCampaign({ disabled, onCreate, onSave, saved, funding }: {
       milestoneShares(draft.percentages, mode);
       if (wei(draft.gold) <= wei(draft.silver)) throw new Error("Порог Gold должен быть выше Silver.");
       if (new Date(draft.deadline).getTime() <= Date.now()) throw new Error("Выберите будущий срок окончания сбора.");
+      if (new Date(draft.deadline).getTime() > Date.now()+365*86400000 && !farConfirmed) throw new Error("Срок дальше одного года. Подтвердите, что выбрали его осознанно.");
       if (intent === "preview") setPreview(draft);
       else onCreate(draft);
     } catch (e) { setValidation(e instanceof Error ? e.message : "Проверьте поля формы."); }
@@ -61,7 +64,10 @@ export function CreateCampaign({ disabled, onCreate, onSave, saved, funding }: {
       <label>Шоурил (необязательно)<input name="reelUrl" type="url" placeholder="https://…" /></label></fieldset>}
     <fieldset><legend>Условия сбора</legend>
       <label>Цель, ETH<input name="goal" value={goal} onChange={e => setGoal(e.target.value)} inputMode="decimal" placeholder="0,10" required /></label>
-      <label>Сбор до (местное время)<input name="deadline" type="datetime-local" defaultValue={funding?.deadline} required /></label>
+      <label>Сбор до (местное время)<input name="deadline" type="datetime-local" value={deadline} onChange={e=>{setDeadline(e.target.value);setFarConfirmed(false);}} required /></label>
+      <div className="wide actions">Тестовый срок: {[1,24,168].map(hours=><button key={hours} type="button" className="secondary" onClick={()=>{const d=new Date(Date.now()+hours*3600000);setDeadline(new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16));setFarConfirmed(false);setPreview(undefined);}}>+{hours===168?"7 дней":hours+" ч"}</button>)}</div>
+      {new Date(deadline).getTime()>Date.now()+365*86400000 && <label className="wide"><input type="checkbox" checked={farConfirmed} onChange={e=>setFarConfirmed(e.target.checked)}/> Осознанно выбираю срок дальше одного года: {new Date(deadline).toLocaleString("ru-RU")}</label>}
+      <p className="wide">Плановый срок: {deadline?new Date(deadline).toLocaleString("ru-RU"):"выберите дату"}. В версии 2 автор вправе досрочно завершить успешный сбор. Первый материал — строго до фактического раннего закрытия + сутки; при обычном завершении — до планового срока + сутки. Возможности текущего деплоя указаны на странице кампании.</p>
       <label>Способ создания<select name="mode" value={mode} disabled={!!saved} onChange={e => setMode(e.target.value as Origin)}>
         {origins.map(origin => <option key={origin}>{origin}</option>)}</select></label>
       <div>Залог автора<br/><strong>{stake === undefined ? "Введите цель" : formatEther(stake) + " ETH"}</strong></div>
@@ -87,6 +93,7 @@ export function CreateCampaign({ disabled, onCreate, onSave, saved, funding }: {
         <h2>{preview.title}</h2><Cover src={preview.coverUrl}/><p>{preview.useOfFunds}</p><AuthorMedia {...preview}/>
         <p>Цель · {preview.goal} ETH до {new Date(preview.deadline).toLocaleString("ru-RU")}<br/>Залог · {formatEther(stake!)} ETH</p>
         <ol>{preview.milestones.map((name,i) => <li key={i}>{name} · {preview.percentages[i]}%</li>)}</ol>
+        <p>В версии 2 автор может досрочно закрыть успешный сбор: первый материал строго до времени закрытия + сутки. При обычной финализации — до планового срока + сутки; поздний вызов срок не продлевает.</p>
         <p>Silver от {preview.silver} ETH · Gold от {preview.gold} ETH</p>
         <p>Работа команды · {preview.humanWork}<br/>Инструменты ИИ · {preview.aiTools}</p></section>}
     <div className="actions"><button type="submit" className="secondary" name="preview">Предпросмотр</button>

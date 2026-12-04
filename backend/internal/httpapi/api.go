@@ -46,7 +46,28 @@ func Handler(db *store.Store, source chain.Source, origin *url.URL) http.Handler
 		defer s.Close()
 		return s.Deployment.ChainID, nil
 	}}
+	auth.chainAllowed = func(ctx context.Context, id uint64) (bool, error) {
+		sources, err := source.Sources()
+		if err != nil {
+			return false, err
+		}
+		var lastErr error
+		for _, src := range sources {
+			s, err := src.Open(ctx)
+			if err != nil {
+				lastErr = err
+				continue
+			}
+			match := s.Deployment.ChainID == id
+			s.Close()
+			if match {
+				return true, nil
+			}
+		}
+		return false, lastErr
+	}
 	auth.routes(mux)
+	auth.notificationRoutes(mux)
 	addCampaignRoutes(mux, db, source, origin.String())
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, map[string]string{"status": "ok"})

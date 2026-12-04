@@ -1,0 +1,11 @@
+{
+  "testedAt": "2026-12-04T16:22:00.194499+00:00",
+  "solidityTestsPassed": 30,
+  "contractTypecheckPassed": true,
+  "goTestPassed": true,
+  "goVetPassed": true,
+  "frontendProductionBuildPassed": true,
+  "soliditySHA256": "ec9b36d6277a00ce56f5d278d1987b67a399263376f6fbbe32e7b62173ce95a7",
+  "qaImageSolidityMatchesWorkingTree": true,
+  "warning": "Vite JS bundle 548.76 kB (>500 kB)"
+}
