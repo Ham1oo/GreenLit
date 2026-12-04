@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -34,9 +36,18 @@ func fail(w http.ResponseWriter, code int, message string) {
 	reply(w, code, map[string]string{"error": message})
 }
 
-func Handler(db *store.Store, source chain.Source) http.Handler {
+func Handler(db *store.Store, source chain.Source, origin *url.URL) http.Handler {
 	mux := http.NewServeMux()
-	addCampaignRoutes(mux, db, source)
+	auth := authAPI{db: db, origin: origin, chainID: func(ctx context.Context) (uint64, error) {
+		s, err := source.Open(ctx)
+		if err != nil {
+			return 0, err
+		}
+		defer s.Close()
+		return s.Deployment.ChainID, nil
+	}}
+	auth.routes(mux)
+	addCampaignRoutes(mux, db, source, origin.String())
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, map[string]string{"status": "ok"})
 	})

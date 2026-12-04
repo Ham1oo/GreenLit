@@ -9,10 +9,12 @@ import (
 	"fmt"
 	"math/big"
 	"os"
+	"sort"
 
 	ethereum "github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/ethclient"
 )
 
@@ -98,24 +100,77 @@ func (s *Snapshot) IDs(ctx context.Context) ([]*big.Int, error) {
 		return nil, errors.New("CampaignCreated missing from ABI")
 	}
 	ids := make([]*big.Int, 0)
+	err := s.scanCampaignEvents(ctx, [][]common.Hash{{event.ID}}, func(id *big.Int, _ types.Log) error {
+		ids = append(ids, id)
+		return nil
+	})
+	return ids, err
+}
+
+type AccountCampaign struct {
+	ID          *big.Int
+	RefundedWei string // Empty before a claim. A confirmed payout can be zero wei.
+}
+
+// All four events index the campaign ID and the relevant account in that order.
+func (s *Snapshot) AccountCampaigns(ctx context.Context, account common.Address) ([]AccountCampaign, error) {
+	events := []common.Hash{}
+	for _, name := range []string{"CampaignCreated", "Contributed", "Referred", "Refunded"} {
+		if event, ok := s.contract.Events[name]; ok {
+			events = append(events, event.ID)
+		}
+	}
+	if _, ok := s.contract.Events["CampaignCreated"]; !ok {
+		return nil, errors.New("CampaignCreated missing from ABI")
+	}
+	topics := [][]common.Hash{events, nil, {common.BytesToHash(account.Bytes())}}
+	refund := s.contract.Events["Refunded"]
+	byID := make(map[string]AccountCampaign)
+	err := s.scanCampaignEvents(ctx, topics, func(id *big.Int, entry types.Log) error {
+		key := id.String()
+		item := byID[key]
+		item.ID = id
+		if entry.Topics[0] == refund.ID {
+			if len(entry.Data) != 32 {
+				return errors.New("invalid Refunded amount")
+			}
+			item.RefundedWei = new(big.Int).SetBytes(entry.Data).String()
+		}
+		byID[key] = item
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	items := make([]AccountCampaign, 0, len(byID))
+	for _, item := range byID {
+		items = append(items, item)
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].ID.Cmp(items[j].ID) > 0 })
+	return items, nil
+}
+
+func (s *Snapshot) scanCampaignEvents(ctx context.Context, topics [][]common.Hash, visit func(*big.Int, types.Log) error) error {
 	for first := s.Deployment.BlockNumber; first <= s.head.Uint64(); {
 		last := min(first+999, s.head.Uint64())
 		logs, err := s.client.FilterLogs(ctx, ethereum.FilterQuery{
 			FromBlock: new(big.Int).SetUint64(first), ToBlock: new(big.Int).SetUint64(last),
-			Addresses: []common.Address{s.Deployment.Address}, Topics: [][]common.Hash{{event.ID}},
+			Addresses: []common.Address{s.Deployment.Address}, Topics: topics,
 		})
 		if err != nil {
-			return nil, err
+			return err
 		}
 		for _, log := range logs {
 			if len(log.Topics) < 2 {
-				return nil, errors.New("CampaignCreated has no indexed ID")
+				return errors.New("campaign event has no indexed ID")
 			}
-			ids = append(ids, log.Topics[1].Big())
+			if err := visit(log.Topics[1].Big(), log); err != nil {
+				return err
+			}
 		}
 		first = last + 1
 	}
-	return ids, nil
+	return nil
 }
 
 func (s *Snapshot) read(ctx context.Context, result any, method string, args ...any) error {

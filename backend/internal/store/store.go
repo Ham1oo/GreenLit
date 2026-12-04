@@ -27,7 +27,15 @@ func Open(path string) (*Store, error) {
         chain_id INTEGER NOT NULL, contract TEXT NOT NULL, draft TEXT NOT NULL,
         supporter TEXT NOT NULL, signature TEXT NOT NULL,
         PRIMARY KEY (chain_id, contract, draft, supporter)
-    ) WITHOUT ROWID`)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS login_challenges (
+        nonce TEXT PRIMARY KEY, address TEXT NOT NULL, chain INTEGER NOT NULL, issued INTEGER NOT NULL, expires INTEGER NOT NULL
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS sessions (
+        token_hash TEXT PRIMARY KEY, address TEXT NOT NULL, chain INTEGER NOT NULL, origin TEXT NOT NULL, expires INTEGER NOT NULL
+    ) WITHOUT ROWID;
+    CREATE INDEX IF NOT EXISTS login_challenges_expiry ON login_challenges(expires);
+    CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires)`)
 	if err != nil {
 		db.Close()
 		return nil, err

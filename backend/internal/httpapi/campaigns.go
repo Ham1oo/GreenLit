@@ -9,6 +9,7 @@ import (
 	"math/big"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -57,6 +58,7 @@ type card struct {
 	MetadataHash    string          `json:"metadataHash"`
 	Metadata        json.RawMessage `json:"metadata,omitempty"`
 	ContributionWei string          `json:"contributionWei,omitempty"`
+	RefundedWei     string          `json:"refundedWei,omitempty"`
 }
 
 type supporterCard struct {
@@ -170,19 +172,73 @@ func campaignCard(ctx context.Context, db *store.Store, s *chain.Snapshot, id *b
 	return result, nil
 }
 
-func addCampaignRoutes(mux *http.ServeMux, db *store.Store, source chain.Source) {
+type dashboard struct {
+	Deployment  chain.Deployment `json:"deployment"`
+	Projects    []card           `json:"projects"`
+	Supported   []card           `json:"supported"`
+	Invitations []card           `json:"invitations"`
+}
+
+func accountDashboard(ctx context.Context, db *store.Store, s *chain.Snapshot, viewer string) (dashboard, error) {
+	result := dashboard{Deployment: s.Deployment, Projects: []card{}, Supported: []card{}, Invitations: []card{}}
+	account := common.HexToAddress(viewer)
+	items, err := s.AccountCampaigns(ctx, account)
+	if err != nil {
+		return dashboard{}, err
+	}
+	for _, item := range items {
+		c, err := campaignCard(ctx, db, s, item.ID, viewer, false)
+		if err != nil {
+			return dashboard{}, err
+		}
+		if c.Author == account {
+			result.Projects = append(result.Projects, c)
+		}
+		// getBackerInfo returns lifetime contributions, including after a refund.
+		if c.ContributionWei != "0" {
+			c.RefundedWei = item.RefundedWei
+			result.Supported = append(result.Supported, c)
+		}
+		if c.Supporter != nil && c.Supporter.Invitations != "0" {
+			result.Invitations = append(result.Invitations, c)
+		}
+	}
+	return result, nil
+}
+
+func addCampaignRoutes(mux *http.ServeMux, db *store.Store, source chain.Source, origin string) {
 	handle := func(pattern string, fn func(context.Context, *http.Request, *chain.Snapshot) (any, error)) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 			defer cancel()
-			if wallet := r.URL.Query().Get("backer"); wallet != "" && !addressPattern.MatchString(wallet) {
+			w.Header().Set("Cache-Control", "no-store")
+			viewer := r.URL.Query().Get("backer")
+			var session store.Session
+			private := strings.HasPrefix(pattern, "GET /api/me/")
+			if private {
+				var err error
+				session, err = db.Session(ctx, cookieHash(r), origin)
+				if err != nil {
+					authError(w, err)
+					return
+				}
+				viewer = session.Address
+				if expected := r.Header.Get("X-GreenLit-Account"); expected != "" && !strings.EqualFold(expected, viewer) {
+					fail(w, 401, "Аккаунт изменился. Повторите вход.")
+					return
+				}
+			} else if viewer != "" && !addressPattern.MatchString(viewer) {
 				fail(w, 400, "expected backer address with 0x prefix")
 				return
 			}
-			w.Header().Set("Cache-Control", "no-store")
+			r.SetPathValue("viewer", viewer)
 			s, err := source.Open(ctx)
 			if err == nil {
 				defer s.Close()
+				if private && session.ChainID != s.Deployment.ChainID {
+					fail(w, 401, "Сеть проекта изменилась. Повторите вход.")
+					return
+				}
 				var response any
 				response, err = fn(ctx, r, s)
 				if err == nil {
@@ -214,26 +270,36 @@ func addCampaignRoutes(mux *http.ServeMux, db *store.Store, source chain.Source)
 		return draftSignals(ctx, db, s.Deployment, body.DraftHash, body)
 	})
 	handle("GET /api/deployment", func(_ context.Context, _ *http.Request, s *chain.Snapshot) (any, error) { return s.Deployment, nil })
-	handle("GET /api/campaigns/{id}", func(ctx context.Context, r *http.Request, s *chain.Snapshot) (any, error) {
+	detail := func(ctx context.Context, r *http.Request, s *chain.Snapshot) (any, error) {
 		id, ok := new(big.Int).SetString(r.PathValue("id"), 10)
 		if !ok || id.Sign() <= 0 || id.BitLen() > 256 || id.String() != r.PathValue("id") {
 			return nil, chain.ErrNotFound
 		}
-		return campaignCard(ctx, db, s, id, r.URL.Query().Get("backer"), true)
-	})
-	handle("GET /api/campaigns", func(ctx context.Context, r *http.Request, s *chain.Snapshot) (any, error) {
+		return campaignCard(ctx, db, s, id, r.PathValue("viewer"), true)
+	}
+	list := func(ctx context.Context, r *http.Request, s *chain.Snapshot) (any, error) {
 		ids, err := s.IDs(ctx)
 		if err != nil {
 			return nil, err
 		}
 		cards := make([]card, 0, len(ids))
 		for i := len(ids) - 1; i >= 0; i-- {
-			c, err := campaignCard(ctx, db, s, ids[i], r.URL.Query().Get("backer"), false)
+			c, err := campaignCard(ctx, db, s, ids[i], r.PathValue("viewer"), false)
 			if err != nil {
 				return nil, err
 			}
 			cards = append(cards, c)
 		}
 		return cards, nil
+	}
+	handle("GET /api/campaigns", list)
+	handle("GET /api/campaigns/{id}", detail)
+	handle("GET /api/me/campaigns/{id}", detail)
+	handle("GET /api/me/dashboard", func(ctx context.Context, r *http.Request, s *chain.Snapshot) (any, error) {
+		return accountDashboard(ctx, db, s, r.PathValue("viewer"))
+	})
+	handle("GET /api/me/support", func(ctx context.Context, r *http.Request, s *chain.Snapshot) (any, error) {
+		result, err := accountDashboard(ctx, db, s, r.PathValue("viewer"))
+		return result.Supported, err
 	})
 }

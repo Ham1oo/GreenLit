@@ -20,7 +20,8 @@ func TestDraftRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	h := Handler(db, chain.Source{})
+	origin, _ := ParseOrigin("http://127.0.0.1:5173")
+	h := Handler(db, chain.Source{}, origin)
 	request := func(method, path string, body []byte, status int) []byte {
 		t.Helper()
 		w := httptest.NewRecorder()
