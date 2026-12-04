@@ -1,0 +1,15 @@
+{
+  "testedAt": "2026-12-04T15:21:16.464Z",
+  "origin": "http://127.0.0.1:5173",
+  "deploymentUnchanged": true,
+  "chainId": 31337,
+  "contract": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+  "deploymentBlockHash": "0xaa4158a8ad2621070f48ed243bfe10551882c190d660936afab0e9fef2934aba",
+  "campaignCount": 2,
+  "checks": [
+    "API/deployment and campaign detail return financial fields and history",
+    "Existing deployment receipt identity preserved",
+    "Updated campaign page opens in Chromium at 390px with rules, actions and no overflow",
+    "No transactions or time changes were sent to the main network"
+  ]
+}

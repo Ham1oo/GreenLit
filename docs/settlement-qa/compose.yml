@@ -1,0 +1,38 @@
+name: greenlit-settlement-qa
+services:
+  hardhat:
+    build: ../../contracts
+    environment:
+      LOCAL_RPC_URL: http://hardhat:8545
+      DEPLOYMENTS_DIR: /deployments
+    volumes:
+      - ./deployments:/deployments
+    ports:
+      - '127.0.0.1:18545:8545'
+  api:
+    build: ../../backend
+    environment:
+      RPC_URL: http://hardhat:8545
+      DEPLOYMENT_PATH: /deployments/local.json
+      APP_ORIGIN: http://127.0.0.1:15173
+      DB_PATH: /data/greenlit.sqlite
+    volumes:
+      - ./deployments:/deployments:ro
+  frontend:
+    build: ../../frontend
+    environment:
+      API_PROXY_URL: http://api:8080
+    ports:
+      - '127.0.0.1:15173:5173'
+  browser:
+    image: greenlit-settlement-qa-frontend
+    network_mode: host
+    environment:
+      AWS_EXECUTION_ENV: AWS_Lambda_nodejs24.x
+    entrypoint: node
+    working_dir: /qa
+    volumes:
+      - .:/qa
+      - .:/evidence
+volumes:
+  api-data:

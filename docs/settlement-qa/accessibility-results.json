@@ -1,0 +1,11 @@
+{
+  "testedAt": "2026-12-04T15:21:16.623Z",
+  "checks": [
+    "Keyboard Enter follows settlement jump link",
+    "Tab reaches local file verifier and rules summary with visible focus",
+    "Enter collapses and expands rules",
+    "No overflow at 390/1440 px",
+    "Missing settlement shows diagnosis, seven unknown financial values are not rendered as zero, no transaction controls",
+    "No uncaught JavaScript errors"
+  ]
+}

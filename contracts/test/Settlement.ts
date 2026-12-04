@@ -46,6 +46,44 @@ async function setup() {
 }
 
 describe("GreenLit settlement", function () {
+  it("refunds repeated contributions and a second backer once each after a shortfall", async function () {
+    const s = await setup();
+    await s.create();
+    await s.contribute(s.anna, 20n);
+    await s.contribute(s.anna, 30n);
+    await s.contribute(s.boris, 49n);
+    await s.finalize();
+    await s.paid(s.anna, () => s.as(s.anna).refund(1), 50n, "Refunded");
+    await s.paid(s.boris, () => s.as(s.boris).refund(1), 49n, "Refunded");
+    await assert.rejects(s.as(s.anna).refund(1), /Already refunded/);
+    await assert.rejects(s.as(s.boris).refund(1), /Already refunded/);
+    await s.paid(s.author, () => s.contract.withdrawStake(1), 2n, "StakeWithdrawn");
+    assert.equal(await s.ethers.provider.getBalance(s.contract.target), 0n);
+  });
+
+  for (const withdrawn of [false, true]) {
+    it(`keeps the first credit outside refunds when it is ${withdrawn ? "withdrawn" : "unwithdrawn"}`, async function () {
+      const s = await setup();
+      await s.create();
+      await s.contribute(s.anna, 60n);
+      await s.contribute(s.boris, 40n);
+      await s.finalize();
+      await s.proof();
+      await s.release();
+      if (withdrawn) await s.paid(s.author, () => s.contract.withdrawReleased(1), 40n, "ReleasedWithdrawn");
+      await s.proof();
+      await s.as(s.boris).dispute(1, 1, 2);
+      const ledger = await s.state();
+      assert.equal(ledger.refundPool, 62n);
+      assert.equal(ledger.released, 40n);
+      assert.equal(ledger.withdrawable, withdrawn ? 0n : 40n);
+      await s.paid(s.anna, () => s.as(s.anna).refund(1), 37n, "Refunded");
+      await s.paid(s.boris, () => s.as(s.boris).refund(1), 25n, "Refunded");
+      if (!withdrawn) await s.paid(s.author, () => s.contract.withdrawReleased(1), 40n, "ReleasedWithdrawn");
+      assert.equal(await s.ethers.provider.getBalance(s.contract.target), 0n);
+    });
+  }
+
   it("validates stake, origin, reward thresholds and immutable milestone shares", async function () {
     const { contract, deadline, ethers } = await setup();
     let draft = 0;

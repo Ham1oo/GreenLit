@@ -1,0 +1,4 @@
+deployments/
+package-lock.json
+package.json
+failure-*.png

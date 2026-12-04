@@ -1,0 +1,19 @@
+{
+  "testedAt": "2026-12-04T15:18:40.274Z",
+  "deployment": {
+    "chainId": 31337,
+    "address": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+    "blockHash": "0x93806fd749096eeeb5b24a981c91c8d3e77352dfb8cfd7e8de0291f1fd851f79"
+  },
+  "checks": [
+    "PASS: real API/ABI, overfunded two-stage UI cycle, local hash verification, two credits/withdrawals, stake, retained proofs and reload",
+    "PASS: shortfall, aggregated repeated contribution, two refunds/stake; rejected wallet, send error, double click, confirmed zero-repeat UI and dashboard",
+    "PASS: 30% keeps campaign successful, repeated dispute rejected, >30% cancels; visible dispute weight and refund pool",
+    "PASS: API separates withdrawn/unwithdrawn first credit; cancellation pool is 0.062 ETH in both cases",
+    "PASS: late finalize does not extend first due date; next proof overdue, rounding/last claimant, allowed 0-wei refund and zero funding",
+    "PASS: guest/author/backer/outsider/wrong-chain roles, foreign-author contract restrictions, stale account response discarded, focus refresh, non-overlapping polling, HTTP503/retry, Enter, no false Hardhat explorer links and mobile overflow"
+  ],
+  "limitations": [
+    "Injected EIP-1193 test wallet; real MetaMask extension and public Sepolia were not tested."
+  ]
+}
