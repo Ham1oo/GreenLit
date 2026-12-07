@@ -1,0 +1,124 @@
+{
+  "deployment": "31337-0xe7f1725e7734ce288f8367e1bb143e90bb3f0512-0x7431e96663367b5f92ff3fede037dbeee2c7f96338cac5e42ee0e18982f8cbc1",
+  "accounts": {
+    "author": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+    "backerA": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    "backerB": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+  },
+  "projects": [
+    {
+      "id": "1",
+      "title": "DEMO · Последний сеанс",
+      "created": true,
+      "status": 0,
+      "raisedWei": "50000000000000000",
+      "url": "http://127.0.0.1:25173/?campaign=1&deployment=31337-0xe7f1725e7734ce288f8367e1bb143e90bb3f0512-0x7431e96663367b5f92ff3fede037dbeee2c7f96338cac5e42ee0e18982f8cbc1",
+      "refundsWei": [
+        "0",
+        "0"
+      ]
+    },
+    {
+      "id": "2",
+      "title": "DEMO · Neon City — AI-assisted short",
+      "created": true,
+      "status": 0,
+      "raisedWei": "100000000000000000",
+      "url": "http://127.0.0.1:25173/?campaign=2&deployment=31337-0xe7f1725e7734ce288f8367e1bb143e90bb3f0512-0x7431e96663367b5f92ff3fede037dbeee2c7f96338cac5e42ee0e18982f8cbc1",
+      "refundsWei": [
+        "0",
+        "0"
+      ]
+    },
+    {
+      "id": "3",
+      "title": "DEMO · Synthetic Dreams — этапы",
+      "created": true,
+      "status": 1,
+      "raisedWei": "100000000000000000",
+      "url": "http://127.0.0.1:25173/?campaign=3&deployment=31337-0xe7f1725e7734ce288f8367e1bb143e90bb3f0512-0x7431e96663367b5f92ff3fede037dbeee2c7f96338cac5e42ee0e18982f8cbc1",
+      "refundsWei": [
+        "0",
+        "0"
+      ]
+    },
+    {
+      "id": "4",
+      "title": "DEMO · Возврат после спора",
+      "created": true,
+      "status": 3,
+      "raisedWei": "100000000000000000",
+      "url": "http://127.0.0.1:25173/?campaign=4&deployment=31337-0xe7f1725e7734ce288f8367e1bb143e90bb3f0512-0x7431e96663367b5f92ff3fede037dbeee2c7f96338cac5e42ee0e18982f8cbc1",
+      "refundsWei": [
+        "51000000000000000",
+        "51000000000000000"
+      ]
+    }
+  ],
+  "transactions": [
+    {
+      "label": "open: create",
+      "hash": "0x00ade2b32bbd988da20e8c6bfb71d5a9b5314b7de62e2d1e98105de20c40aae3"
+    },
+    {
+      "label": "open: backer 1",
+      "hash": "0x07bfa2b810ce88aa92fd76015497c9f4d1adcfc4d787b7fefa4e715f7f3b7896"
+    },
+    {
+      "label": "open: backer 2",
+      "hash": "0xd917617e7ef55ccbd14c7e47d12b1e7c8fad36fc22863214be921c414c466ccd"
+    },
+    {
+      "label": "funded: create",
+      "hash": "0x6cc625a032c5e22837175201f71cd79d7a5c6832846286d2cfea6aecc6c4c8f7"
+    },
+    {
+      "label": "funded: backer 1",
+      "hash": "0x5914370c7f886bf6655d1ebbbc09c2627629ced86e5e7d57c361a8ec11e0964d"
+    },
+    {
+      "label": "funded: backer 2",
+      "hash": "0xed5318fe13b2a884547563475e8fd3d90ff77171c818abe683cf428fefb5fdd4"
+    },
+    {
+      "label": "milestones: create",
+      "hash": "0x8cc1ecdb33dcb0fd53cce1bd9e2ace2988c90e331dda3568b658786762bdf1bc"
+    },
+    {
+      "label": "milestones: backer 1",
+      "hash": "0xcd19fd3b0248c98c4450db243f66e2e91f4afd1927fd78b98327b064c4269e11"
+    },
+    {
+      "label": "milestones: backer 2",
+      "hash": "0x0b190db37d1a78611d87308403b98feac018e0ccaf0cb08a0dba919f31c883ac"
+    },
+    {
+      "label": "milestones: close early",
+      "hash": "0x1b2c82e019b1c6738af78ac750ffb41d8f2fe05036bca8963402342fcb5c5b07"
+    },
+    {
+      "label": "refund: create",
+      "hash": "0x7528dbaa16864830e52d43010956550b466dd084ef1bab137bcbf8f78c221f13"
+    },
+    {
+      "label": "refund: backer 1",
+      "hash": "0xa52c1a2f404b26e931583fd5529ee62396f8eee2aace0b9b31b3458e1abfc583"
+    },
+    {
+      "label": "refund: backer 2",
+      "hash": "0x2cf4e7bcefed7e0c9ab6d9e152deb3ec3b12a8935eee4788ca305deda6a2bec3"
+    },
+    {
+      "label": "refund: close early",
+      "hash": "0xc1a8bd587bb4f6aa915b1b5e2ea1f4cea2b31e6a7cb9b858fb009f518519deb6"
+    },
+    {
+      "label": "refund: proof",
+      "hash": "0x51b53b774bf3f0ade1a8dbda5a51d9590d62e55f149c76f8780547ba348c0e10"
+    },
+    {
+      "label": "refund: dispute 50%",
+      "hash": "0xb38d49c029945e9809aa3ed25e9c9028cb860d70354214545f06244fdf5f8210"
+    }
+  ]
+}

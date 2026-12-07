@@ -1,0 +1,37 @@
+// Render: dot -Tpng deployment.dot -o deployment.png
+digraph GreenLit {
+  graph [rankdir=TB, bgcolor="white", pad=.32, nodesep=.48, ranksep=.55, fontname="Arial", fontsize=21, labelloc=t, labeljust=l,
+    label="GreenLit   /   UML Deployment Diagram\nDemo environment: greenlit-early-qa"];
+  node [shape=box3d, style=filled, fillcolor="#edf6f1", color="#45846c", fontcolor="#153b30", fontname="Arial", fontsize=13, margin=".18,.11"];
+  edge [color="#36586a", fontcolor="#254456", fontname="Arial", fontsize=11, arrowsize=.75];
+  subgraph cluster_client {
+    label="«device» User workstation   /   web browser"; fontsize=15; style=rounded; color="#92a8b7";
+    ui [label="«executionEnvironment» Browser tab\nReact + ethers.js"];
+    wallet [label="«executionEnvironment» MetaMask\nAccount access and signing"];
+    {rank=same; ui; wallet}
+    ui -> wallet [label=" EIP-1193\n Signature and transaction requests "];
+  }
+  subgraph cluster_docker {
+    label="«executionEnvironment» Docker Compose   /   greenlit-early-qa_default network"; fontsize=15; style=rounded; color="#92a8b7";
+    front [label="«container» frontend\nVite preview · :5173\nServes the React app and proxies /api"];
+    api [label="«container» api\nGo HTTP · :8080\nHTTP API and event indexer"];
+    subgraph cluster_evm {
+      label="«container» hardhat   /   Local EVM · chain ID 31337"; fontsize=14; style=rounded; color="#80aa96";
+      rpc [label="«executionEnvironment» Hardhat Node\nEthereum JSON-RPC · :8545\nIn-memory chain state"];
+      green [shape=component, label="«smart contract» GreenLit\nv1 and v2 at separate addresses"];
+      nft [shape=component, label="«smart contract» SupporterPass\nOne ERC-721 collection per GreenLit deployment"];
+      rpc -> green [label=" Executes contract calls and\n applies transaction state changes"];
+      green -> nft [label=" Calls mint() when a backer claims a pass"];
+    }
+    db [shape=cylinder, fillcolor="#fff7df", color="#b29752", label="«volume» api-data\n/data/greenlit.sqlite\nMetadata, sessions, notifications"];
+    files [shape=folder, fillcolor="#fff7df", color="#b29752", label="«bind mount» /deployments\nlocal.json · registry.json · early-v2.json\nContract addresses, ABIs, deployment blocks"];
+    front -> api [label=" HTTP /api/* → api:8080\n Sign-in, campaign catalog, metadata"];
+    api -> rpc [label=" HTTP → hardhat:8545\n eth_call · eth_getLogs · blocks"];
+    api -> db [label=" SQLite · reads and writes"];
+    api -> files [label=" Reads deployment manifests (read-only)"];
+  }
+  ui -> front [label=" HTTP → 127.0.0.1:25173\n HTML, JavaScript and /api/* requests"];
+  wallet -> rpc [label=" JSON-RPC / HTTP → 127.0.0.1:28545\n Submits transactions and reads receipts"];
+  ports [shape=note, fillcolor="#f4f6f8", color="#a6b0b7", fontsize=11, label="Host → container ports (127.0.0.1)\lQA: web 25173 → 5173 · API 28080 → 8080 · RPC 28545 → 8545\lMain Compose project: web 5173 · API 8080 · RPC 8545\l"];
+  nft -> ports [style=invis];
+}
